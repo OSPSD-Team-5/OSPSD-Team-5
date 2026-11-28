@@ -236,3 +236,35 @@ The handout requires review within the team and by another team before submissio
 | 2026-11-17 | Turki (Team 4) | Keep the Trello and Dropbox credentials in Secret Manager and pass them through Cloud Run's secret integration, not as Terraform variables, so they never reach Terraform state or logs | Adopted: the credentials section now commits to the HW2 pattern (Terraform creates the secret without a value; the value is added with `gcloud`). Wired in PR #60 and deployed 2026-11-19 |
 | 2026-11-17 | Turki (Team 4) | Finding an uncertain event by title and time is ambiguous when events share both; attach a request ID to the event | Recorded as a limitation in "Event response lost" and as open question 7: the shared Calendar contract has no field for it, so the fix needs a title change or a contract change |
 | 2026-11-17 | Turki (Team 4) | Verify compensation against real providers, especially an event created and then a failed summary save | Run on the deployed service 2026-11-19 as the "Controlled failure" check: `502` `step: summary`, `leftovers: []`, and the issue and event confirmed gone from Trello and Google |
+
+## Milestone 2 — sign-in and provider connections (Track 3)
+
+**Design proposal, 2026-11-28.** Jim owns this section. The verification above applies to M1. The following behavior and checks are proposed for Kickoff. [Course requirements, Level 4.1](https://docs.google.com/document/d/195B0232aaSJxUMrisQPz5tAJHFj4yEOWiC5v1kMdov0/edit?tab=t.z3ez5zrudjwp)
+
+### From sign-in to publishing a plan
+
+1. A student chooses **Continue with Google**. Kickoff verifies the OpenID Connect response through a maintained library and maps Google's issuer and stable subject identifier to a local account. Google handles sign-in recovery. This avoids storing passwords and operating a password-reset flow.
+2. The API rotates the session identifier on sign-in and sets a Secure, HttpOnly session cookie. The server enforces expiry and revocation on each protected request. Sign-out ends the current session. A user who loses a device should be able to sign in again and revoke all sessions.
+3. The student separately connects Calendar, Dropbox and Trello. The backend binds each provider's authorization response to the initiating user and session, validates the callback and requests only the permissions needed. It stores encrypted provider credentials against that user, with the encryption key held separately. Refreshes for a connection are coordinated so a replacement credential is saved safely. Disconnect blocks new work, removes usable stored grants and revokes provider access where supported.
+4. When the student approves a plan, the agent asks the API to publish it. The API verifies the calling service and its authority to act for this user, checks that the session is active and that the user's approval matches this plan revision, then loads that user's connections. A changed plan requires fresh approval. Missing or revoked connections stop the affected operation and prompt the student to reconnect.
+
+### Proposed handoff with the web UI
+
+| User action | Track 1 web UI | Track 3 backend |
+| --- | --- | --- |
+| Open or refresh Kickoff | Read session and connection status. Show sign-in if the session has expired. | Return the signed-in user's display information and one status per provider: `disconnected`, `connected` or `reconnect_required`. Include a safe account label when available. |
+| Connect, reconnect or disconnect | Offer the matching action. On return from the provider, reload status from the API. | Own the authorization exchange, credential storage and status changes. Keep provider tokens out of browser responses, logs and model input. |
+| Submit a change or sign out | Use the browser session cookie and send the API-issued CSRF token with state-changing requests. | Check the session and anti-forgery token before applying a change. Verify authorization callbacks using the provider flow's own protections. |
+
+Ka Pui and Jim should agree on the OpenAPI routes, response fields and CSRF header before the frontend client is generated. Track 2 and Jim should agree on ownership of the account, session and provider-connection tables and how workflow code selects a connection. Juno and Jim should agree on how the agent presents user authority. Kristie and Jim should confirm the web/API origins, cookie policy, registered callback URLs and key storage before hosted testing. Track 2's Calendar integration depends on the per-user credential interface proposed in [PR #65](https://github.com/OSPSD-Team-5/OSPSD-Team-5/pull/65).
+
+### Threat model and acceptance checks
+
+| Risk | Planned check and expected result |
+| --- | --- |
+| A user or agent requests another student's plan, conversation, approval or connection | Exercise both direct and agent requests as users A and B. A can use A's records. Requests for B's records disclose no private data and make no provider call. |
+| A signed-out browser or an unrelated site attempts a change | Replay expired and revoked sessions and submit a write without valid CSRF protection. The API denies the request and provider state stays unchanged. Reject a mismatched or reused authorization callback. |
+| A provider grant expires or is disconnected during use | Restart both services, exercise credential renewal, then revoke or disconnect one provider. Valid connections survive restart. The affected provider requires reconnection and cannot fall back to the shared M1 account. |
+| Credentials or approvals cross a trust boundary | Inspect test logs, traces, UI payloads and model inputs for secrets. Ask the agent to publish an edited plan using the previous approval. The API requires a new approval before any write. |
+
+For the external check, arrange course-staff test access where required. A student outside Team 5 follows the getting-started page, signs in, connects all three providers, completes a scenario, returns later and disconnects one provider. Record the tested revision, result and any fixes after the walkthrough.
