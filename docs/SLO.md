@@ -4,7 +4,7 @@ Owner: Ka Pui Cheung. Built on the [Level 3 metric reference](OBSERVABILITY_HAND
 
 ## Scope
 
-- Operations: the four shared-contract operations `create`, `get`, `replace`, `delete`. PATCH, calendar metadata, `health`, `ready` and `http_other` are excluded.
+- Operations: the four shared-contract operations `create`, `get`, `replace`, `delete`. The HW3 composed workflow, PATCH, calendar metadata, `health`, `ready`, and `http_other` are excluded.
 - Environment: `demo` by default (`slo_environment`). `verify` is disposable and never shares an objective with `demo`.
 - Releases are aggregated within the environment; a deploy does not reset the budget.
 
@@ -95,6 +95,9 @@ Cloud Run health and log checks for incidents that produce no app metrics.
 - A wrong 2xx response is still "good" to these SLIs. Conformance tests and provider read-back remain the correctness checks.
 
 ## Error-budget policy
+
+This policy was adopted for the HW2 Calendar service. It applies to the four
+operations above. The HW3 composed workflow has separate verification.
 
 | Budget left (28 d) | Action |
 | --- | --- |

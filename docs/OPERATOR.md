@@ -1,9 +1,9 @@
 # Calendar operator guide
 
-The HW2 deployment runs on Cloud Run in project `ospsd-team5`, region
-`us-central1`. `team5-calendar-demo` serves the class. `team5-calendar-verify`
-is disposable. Juno owns runtime, billing, and teardown. Kristie owns the
-deploy and recovery workflow. Google Calendar is the persistent event store.
+The Calendar API and HW3 Milestone 1 workflow run on Cloud Run in project
+`ospsd-team5`, region `us-central1`. `team5-calendar-demo` serves the class.
+`team5-calendar-verify` is disposable. Calendar events, Trello cards, and
+Dropbox summaries persist in their respective providers.
 
 ## Identify the running release
 
@@ -25,9 +25,10 @@ gcloud run revisions describe "$REVISION" --project "$PROJECT" --region "$REGION
     commit: (.spec.containers[0].env[] | select(.name == "CALENDAR_RELEASE") | .value)}'
 ```
 
-The published HW2 source is [v0.1.0-beta.6](https://github.com/OSPSD-Team-5/OSPSD-Team-5/releases/tag/v0.1.0-beta.6).
-The [deployed conformance record](DEPLOYED_CONFORMANCE_VERIFICATION.md) lists the
-revision and digest tested at submission. Read Cloud Run for the current state.
+Read Cloud Run for the serving revision. The [HW3 hosted evidence](HW3_HOSTED_DEPLOYMENT.md#hosted-evidence-2026-11-19)
+and [HW2 deployed conformance record](DEPLOYED_CONFORMANCE_VERIFICATION.md)
+identify the separate revisions tested for those milestones.
+See the [Deploy branch rules](DEPLOYMENT.md#what-runs) before dispatching a release.
 
 ## Check health and inspect logs
 
@@ -41,8 +42,9 @@ curl --fail --silent --show-error --output /dev/null --write-out '%{http_code}\n
 Expect 200 for process health and 204 for readiness. These probes check the
 app and its startup configuration. Check provider access with an authenticated
 `GET /calendars/primary`, or use the
-[live workflow and cleanup](DEPLOYMENT.md#5-verify-and-hand-off) when writes
-need verification.
+[Calendar workflow and cleanup](DEPLOYMENT.md#5-verify-and-hand-off) when
+Calendar writes need verification. For the composed endpoint, use the
+[three-provider smoke and cleanup](HW3_HOSTED_DEPLOYMENT.md#5-team-3-run-then-team-1-run).
 
 Open [Logs Explorer](https://console.cloud.google.com/logs/query?project=ospsd-team5)
 or use this read-only query to inspect the last hour. Start with Cloud Run
@@ -64,17 +66,21 @@ and [SLO.md](SLO.md#runbook) explains alert thresholds and budget policy.
 
 1. Confirm the failing revision and environment. Find a successful same-environment
    Deploy run with a retained verified-release artifact, image, and usable secret
-   versions. Pause automatic deploys if they could overwrite the recovery.
+   versions. For the composed workflow, choose a run with the intended Trello
+   and Dropbox integration settings. Pause automatic deploys if they could
+   overwrite the recovery.
 2. Dispatch **Actions → Deploy → Run workflow** from a trusted branch, select
    the affected environment, and supply the known-good **Deploy run ID** as
    `rollback_run_id`. Follow the
    [recovery procedure](DEPLOYMENT.md#6-restore-and-verify) for the repeat plan.
 3. Confirm traffic, the serving commit and image, Google smoke and cleanup,
-   and a no-change Terraform plan. If the rollback fails, inspect the failed
-   step and report the incident as ongoing.
+   and a no-change Terraform plan. If the composed endpoint must be available,
+   repeat its separate three-provider check. If rollback fails, inspect the
+   failed step and report the incident as ongoing.
 
 Rollback restores application and configuration references. Revoke or renew
-credentials and reconcile Calendar changes separately.
+credentials and reconcile existing Calendar, Trello, and Dropbox changes
+separately.
 
 ## Service-specific failure modes
 
@@ -85,4 +91,5 @@ credentials and reconcile Calendar changes separately.
 | Google Calendar quota, transport interruption, or provider outage | 503 `provider_unavailable` with `retryable=true` for temporary pre-write failure. Correlate `failure_source=provider` with Google client spans and the availability burn rate. | Back off and verify Google availability. Only consider a retry for a retryable outcome. A code rollback cannot remove a provider quota or outage. |
 | Google may have applied a POST or PUT whose response was lost | 502 `provider_error` with `retryable=false`. Inspect the write span and outcome log. | Read back the existing event for PUT. For smoke POST, search the test calendar by run marker before retrying. Rollback cannot undo existing Calendar changes or establish whether an unknown write completed. |
 | A revision passes probes but breaks Calendar behavior | The revision and traffic checks pass, then the Google smoke fails and the Deploy job skips verified-release publication. Compare app outcomes by release. | Recover using a verified same-environment run and repeat smoke/cleanup. Inspect Calendar independently for any writes from the faulty release. |
+| Trello or Dropbox fails during the composed workflow | Calendar probes can pass. Inspect the workflow response's `error.code`, `step`, and `leftovers`. Use the request ID to find the corresponding outcome log. | Check pinned provider settings and follow the [workflow recovery guidance](WORKFLOW.md). Inspect every reported or uncertain leftover before repeating a write. Rollback cannot undo provider changes. |
 | Cloud Run startup or telemetry stops before app outcomes reach Cloud Monitoring | Client failures or missing outcome data. Compare Cloud Run request/platform logs, probes, and recent successful smoke against missing app metrics. | Inspect revision conditions for startup failures and runtime telemetry configuration for export failures. A quiet SLO does not establish health, and recovery cannot backfill dropped telemetry. |

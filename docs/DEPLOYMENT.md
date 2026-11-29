@@ -160,8 +160,8 @@ deployment and coordinate with anyone who shares it.
 
 ### Independent provisioning record
 
-Kristie Lee followed the runbook at `244148d` and provisioned the disposable
-verify environment from a fresh checkout. The real Google workflow preserved
+Kristie Lee independently followed the runbook at `244148d` and provisioned the
+disposable verify environment. The real Google workflow preserved
 non-shared event fields and confirmed repeated deletion returns 404. A repeat
 Terraform plan showed no changes. Teardown removed all seven verification
 resources and left demo intact. [PR #46 review](https://github.com/OSPSD-Team-5/OSPSD-Team-5/pull/46)
@@ -207,13 +207,16 @@ artifact, image digest, and usable secret versions for the target environment.
 
 ### What runs
 
-Checks covers lint, formatting, typing, offline/conformance tests, and both
-Terraform roots. PR checks have no deployment credentials or live Google calls.
+Checks covers lint, formatting, typing, offline/conformance tests, and the
+service, CI, and observability Terraform roots. PR checks have no deployment
+credentials or live Google calls.
 Deploy reuses these checks, deploys one immutable image, and requires real-provider
 smoke and cleanup before publishing a verified release artifact.
 
-Pushes to `hw2/milestone-3-level-2` target `verify`; `hw2/milestone-3` and `main`
-target `demo`. Normal deployment requires `CALENDAR_DEPLOY_ENABLED=true`.
+Pushes to `hw2/milestone-3-level-2` target `verify`. Pushes to
+`hw2/milestone-3`, `hw3/milestone-1`, and `main` target `demo`.
+The current Deploy workflow does not authorize `hw3/milestone-2`.
+Normal deployment requires `CALENDAR_DEPLOY_ENABLED=true`.
 Manual rollback remains available when disabled. Deployment and rollback share
 an environment concurrency group and Terraform state locking.
 
@@ -246,7 +249,7 @@ API call rather than substituting repository names.
 export PROJECT_ID=ospsd-team5
 export STATE_BUCKET=ospsd-team5-terraform-state
 export CALENDAR_ENV=verify
-export REPOSITORY=juno-junhyuk-lee/OSPSD-Team-5
+export REPOSITORY=OSPSD-Team-5/OSPSD-Team-5
 export TF_VAR_project_id="$PROJECT_ID"
 export TF_VAR_state_bucket="$STATE_BUCKET"
 export TF_VAR_environment="$CALENDAR_ENV"
@@ -303,8 +306,9 @@ Keep OAuth and bearer **values** in Secret Manager. The variables above contain
 references only. Add `CALENDAR_DEPLOY_ENABLED=false` as a **repository Actions
 variable**, not an Environment variable: the job condition reads it before the
 environment is entered. Set it to `true` only when ready for normal deployments.
-Before enabling it, consider all three push branches; integration/main pushes
-target `demo`, so keep those pushes coordinated until demo setup is ready.
+Before enabling it, coordinate pushes to the trusted demo branches listed
+above. See the [HW3 hosted deployment guide](HW3_HOSTED_DEPLOYMENT.md) for the
+extra provider settings used by the three-vertical workflow.
 
 Manual `workflow_dispatch` requires `deploy.yml` on the **default branch**,
 even when running another branch. See [GitHub's requirements](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
@@ -381,7 +385,8 @@ export TF_VAR_project_id="$PROJECT_ID"
 export TF_VAR_environment=verify
 umask 077
 export RELEASE_VARS=$(mktemp)
-jq '{release}' "$VERIFIED_MANIFEST" > "$RELEASE_VARS"
+jq '{release} + (if has("integration") then {integration} else {} end)' \
+  "$VERIFIED_MANIFEST" > "$RELEASE_VARS"
 terraform -chdir=infra init -reconfigure \
   -backend-config="bucket=$STATE_BUCKET" -backend-config="prefix=calendar/verify"
 terraform -chdir=infra plan -var-file="$RELEASE_VARS" -detailed-exitcode
