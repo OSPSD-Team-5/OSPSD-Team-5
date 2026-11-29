@@ -2,6 +2,38 @@
 
 This is Team 5's repository for CS 3943 OSPSD.
 
+## Kickoff Google sign-in (HW3 Milestone 2, Track 3)
+
+Configure a Google **Web application** OAuth client. Register the exact public HTTPS
+callback ending in `/api/auth/google/callback`. Supply `KICKOFF_GOOGLE_CLIENT_ID`,
+`KICKOFF_GOOGLE_CLIENT_SECRET` and `KICKOFF_GOOGLE_REDIRECT_URI` to the API.
+Only the `openid` scope is requested. Returning students are recognized by Google's
+verified issuer and subject and receive the same local user ID.
+
+Apply the initial migration once as the schema owner in the migration environment.
+The database and limited `kickoff_runtime` role must already exist. Both roles
+must resolve the tables in the same schema, and the runtime role needs schema usage.
+
+```sh
+PGDATABASE="$DATABASE_MIGRATION_URL" psql -X -v ON_ERROR_STOP=1 --single-transaction \
+  -f migrations/001_kickoff_auth.sql -f migrations/001_kickoff_auth_grants.sql
+```
+
+The API reads the limited role's pooled `DATABASE_URL` and requires TLS for TCP
+connections. The owner URL belongs only in the migration environment. Configure
+hosting and local access logs to omit callback query strings, cookies and headers.
+
+| Browser action | API behavior |
+| --- | --- |
+| Navigate to `GET /api/auth/google/start` | Redirects to Google with a browser-bound, single-use sign-in attempt valid for 10 minutes. |
+| Return from Google | The callback rotates `__session` and redirects to `/`. Cancelled consent returns to `/?signin=cancelled`. |
+| `GET /api/auth/session` | Returns `user.id`, `csrf_token` and the three initially disconnected providers. A missing, expired or revoked session returns 401. |
+| `POST /api/auth/logout` or `POST /api/auth/logout-all` | Send the cookie and `X-CSRF-Token`. Success returns 204. The first endpoint revokes this session, the second revokes every current session for this user. |
+
+The current absolute session lifetime is 24 hours, the proposed M2 default.
+Sign-in uses a host-only secure cookie and requires an HTTPS browser origin.
+Provider authorization and the Agent handoff are separate Track 3 increments.
+
 ## HW3 Milestone 1 integrations
 
 ### Calendar
