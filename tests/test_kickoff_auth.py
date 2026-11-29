@@ -153,3 +153,26 @@ def test_storage_failure_never_reports_successful_logout(
         )
     assert client.get(SESSION).status_code == 200
     assert client.post(LOGOUT, headers={"X-CSRF-Token": csrf}).status_code == 204
+
+
+def test_kickoff_mode_serves_only_m2_routes(
+    google: GoogleStub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CALENDAR_MODE", "kickoff")
+    with browser() as client:
+        assert client.get("/health").status_code == 200
+        assert client.get("/ready").status_code == 204
+        for path in (
+            "/events/example",
+            "/openapi.json",
+            "/docs",
+            "/workflows/scheduled-issues",
+        ):
+            assert client.get(path).status_code == 404
+        google.login(client)
+        assert client.get(SESSION).status_code == 200
+        missing = client.get("/api/unknown")
+        assert (
+            missing.status_code == 404
+            and missing.headers["cache-control"] == "private, no-store"
+        )

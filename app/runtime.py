@@ -24,8 +24,8 @@ from app.tracing import create_tracer_provider
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     mode = os.getenv("CALENDAR_MODE", "local")
-    if mode not in {"local", "hosted"}:
-        raise RuntimeError("CALENDAR_MODE must be local or hosted.")
+    if mode not in {"local", "hosted", "kickoff"}:
+        raise RuntimeError("CALENDAR_MODE must be local, hosted or kickoff.")
     app.state.demo_bearer = None
     app.state.request_tracer = None
     app.state.request_metrics = None
@@ -88,8 +88,16 @@ async def require_hosted_access(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
     path = request.url.path
+    kickoff = os.getenv("CALENDAR_MODE") == "kickoff"
+    if kickoff and path not in {"/health", "/ready"} and not path.startswith("/api/"):
+        return JSONResponse(
+            {"detail": "Not found."},
+            status_code=404,
+            headers={"Cache-Control": "private, no-store"},
+        )
     if (
-        path in AUTH_PATHS
+        (kickoff and path.startswith("/api/"))
+        or path in AUTH_PATHS
         or path == "/api/runs"
         or path.startswith(("/api/connections/", "/api/internal/runs/"))
     ):
