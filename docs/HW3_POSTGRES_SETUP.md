@@ -136,6 +136,21 @@ and stop before retrying. Errors deliberately omit driver details to protect URL
 passwords; report the command stage and sanitized output, not the credential.
 Never rerun bootstrap blindly or drop/recreate the project to fix a failed probe.
 
+For a sanitized, read-only diagnosis use `diagnose` instead of retrying writes:
+
+```powershell
+uv run --script --locked scripts/postgres_environment.py diagnose --inspect-marker <32-hex-marker>
+$LASTEXITCODE
+```
+
+Supply the runtime URL at the hidden prompt. Repeat `--inspect-marker` for other
+known markers. The command opens a read-only transaction, reports failed identity/
+privilege checks as booleans, and reports each requested marker as present/absent.
+Connection/query errors expose only a fixed stage and an allowlisted SQLSTATE,
+never raw provider messages or URLs. It does not create/delete rows, reset grants
+or run bootstrap. A failed check is evidence to investigate, not permission to
+grant the app owner privileges. Preserve both output and markers for reconciliation.
+
 ## Handoff and later completion gates
 
 - Send teammates only project/branch/database, region, server major version,

@@ -13,6 +13,8 @@ from scripts.postgres_environment import (
     bootstrap,
     check,
     check_identity,
+    diagnose,
+    identity_checks,
     main,
     validate_url,
 )
@@ -164,3 +166,45 @@ def test_cli_never_prints_driver_secrets(capsys: pytest.CaptureFixture[str]) -> 
     driver.connect.assert_called_once()
     assert json.loads(output)["result"] == "failed"
     assert "PRIVATE" not in output and "postgresql" not in output
+
+
+def test_diagnose_is_read_only_and_inspects_only_supplied_markers() -> None:
+    connect, connections = connection_factory()
+    first, second = "a" * 32, "b" * 32
+    connections[0].execute.return_value.fetchone.side_effect = [
+        IDENTITY,
+        (first,),
+        None,
+    ]
+    result = diagnose(connect, RUNTIME, [first, second])
+    assert result["writes_performed"] is False
+    assert result["probe_markers"] == {first: "present", second: "absent"}
+    statements = [call.args[0] for call in connections[0].execute.call_args_list]
+    assert statements[0] == "SET TRANSACTION READ ONLY"
+    assert all(statement.startswith(("SET", "SELECT")) for statement in statements)
+    connect.assert_called_once()
+
+
+def test_diagnose_reports_failed_privilege_without_account_values() -> None:
+    connect, connections = connection_factory()
+    row = list(IDENTITY)
+    row[-1] = True
+    connections[0].execute.return_value.fetchone.return_value = tuple(row)
+    result = diagnose(connect, RUNTIME, [])
+    assert result["result"] == "failed"
+    assert result["checks"]["cannot_create_schemas"] is False
+    assert "PRIVATE" not in json.dumps(result)
+    assert "kickoff_runtime" not in json.dumps(result)
+
+
+def test_diagnose_reports_connection_stage_and_allowlisted_code_only() -> None:
+    error = RuntimeError("PRIVATE PASSWORD URL")
+    error.sqlstate = "28P01"  # type: ignore[attr-defined]
+    connect = Mock(side_effect=error)
+    result = diagnose(connect, RUNTIME, [])
+    assert result["stage"] == "connect" and result["sqlstate"] == "28P01"
+    assert "PRIVATE" not in json.dumps(result)
+
+
+def test_missing_identity_row_is_explicitly_failed() -> None:
+    assert identity_checks(None) == {"identity_row_available": False}

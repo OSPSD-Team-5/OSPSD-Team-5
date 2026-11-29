@@ -24,6 +24,55 @@ PROBE_TABLE = "track5_ops.persistence_probe"
 Connect = Callable[..., Any]
 
 
+class IdentityCheckError(ValueError):
+    def __init__(self, checks: dict[str, bool]) -> None:
+        super().__init__("Database, TLS or limited-runtime-role check failed.")
+        self.checks = checks
+
+
+def identity_checks(row: Any) -> dict[str, bool]:
+    if not row or len(row) != 11:
+        return {"identity_row_available": False}
+    names = (
+        "not_superuser",
+        "cannot_create_database",
+        "cannot_create_role",
+        "cannot_replicate",
+        "cannot_bypass_rls",
+        "not_neon_superuser_member",
+        "cannot_create_public_objects",
+        "cannot_create_schemas",
+    )
+    return {
+        "database_matches": row[0] == "kickoff",
+        "runtime_role_matches": row[1] == RUNTIME_ROLE,
+        "tls_enabled": row[2] is True,
+        **{name: value is False for name, value in zip(names, row[3:], strict=True)},
+    }
+
+
+def safe_sqlstate(error: Exception) -> str | None:
+    code = getattr(error, "sqlstate", None)
+    if code in {
+        "28P01",
+        "28000",
+        "42501",
+        "42P01",
+        "42703",
+        "42601",
+        "57014",
+        "08000",
+        "08001",
+        "08003",
+        "08004",
+        "08006",
+        "08007",
+        "08P01",
+    }:
+        return str(code)
+    return None
+
+
 def create_private_windows_directory(path: Path) -> None:
     """Atomically create a directory with a protected, inheritable owner/SYSTEM ACL."""
     import ctypes
@@ -220,8 +269,50 @@ def check_identity(connection: Any) -> None:
         "FROM pg_roles r JOIN pg_stat_ssl s ON s.pid = pg_backend_pid() "
         "WHERE r.rolname = current_user"
     ).fetchone()
-    if not row or row[0:3] != ("kickoff", RUNTIME_ROLE, True) or any(row[3:]):
-        raise ValueError("Database, TLS or limited-runtime-role check failed.")
+    checks = identity_checks(row)
+    if not all(checks.values()):
+        raise IdentityCheckError(checks)
+
+
+def diagnose(connect: Connect, url: str, markers: list[str]) -> dict[str, Any]:
+    """Read-only diagnosis; no new probe rows, privilege changes or cleanup."""
+    validate_url(url, bootstrap=False)
+    if any(not re.fullmatch(r"[0-9a-f]{32}", marker) for marker in markers):
+        raise ValueError("Inspection markers must be 32 lowercase hex characters.")
+    stage = "connect"
+    try:
+        with connect_database(connect, url) as connection:
+            stage = "identity_query"
+            connection.execute("SET TRANSACTION READ ONLY")
+            checks: dict[str, bool]
+            try:
+                check_identity(connection)
+                checks = {"identity_and_privileges": True}
+            except IdentityCheckError as error:
+                checks = error.checks
+            stage = "inspect_probe_markers"
+            found = {}
+            for marker in markers:
+                row = connection.execute(
+                    f"SELECT marker FROM {PROBE_TABLE} WHERE marker = %s", (marker,)
+                ).fetchone()
+                found[marker] = "present" if row else "absent"
+        return {
+            "result": "passed" if all(checks.values()) else "failed",
+            "operation": "diagnose",
+            "checks": checks,
+            "probe_markers": found,
+            "writes_performed": False,
+        }
+    except Exception as error:
+        return {
+            "result": "failed",
+            "operation": "diagnose",
+            "stage": stage,
+            "sqlstate": safe_sqlstate(error),
+            "writes_performed": False,
+            "details": "withheld to protect credentials",
+        }
 
 
 def check(connect: Connect, url: str, *, persistence: bool) -> dict[str, str]:
@@ -274,11 +365,16 @@ def check(connect: Connect, url: str, *, persistence: bool) -> dict[str, str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("bootstrap", "check", "ca-check"))
+    parser.add_argument(
+        "operation", choices=("bootstrap", "check", "ca-check", "diagnose")
+    )
     parser.add_argument("--persistence", action="store_true")
+    parser.add_argument("--inspect-marker", action="append", default=[])
     args = parser.parse_args(argv)
     if args.operation != "check" and args.persistence:
         parser.error("--persistence is only valid with check")
+    if args.inspect_marker and args.operation != "diagnose":
+        parser.error("--inspect-marker is only valid with diagnose")
     try:
         if args.operation == "ca-check":
             print(json.dumps(check_ca()))
@@ -293,10 +389,12 @@ def main(argv: list[str] | None = None) -> int:
             if password != getpass.getpass("Repeat runtime password: "):
                 raise ValueError("Passwords do not match.")
             result = bootstrap(driver.connect, url, password, driver.sql)
+        elif args.operation == "diagnose":
+            result = diagnose(driver.connect, url, args.inspect_marker)
         else:
             result = check(driver.connect, url, persistence=args.persistence)
         print(json.dumps(result))
-        return 0
+        return 0 if result["result"] == "passed" else 1
     except Exception, KeyboardInterrupt:
         # Driver errors can contain URLs, SQL password literals and credentials.
         print(
