@@ -23,6 +23,7 @@ from google.auth.exceptions import RefreshError, TransportError
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow  # type: ignore[import-untyped]
 from googleapiclient.errors import HttpError  # type: ignore[import-untyped]
+from httplib2 import Response  # type: ignore[import-untyped]
 from team5_calendar import (
     authorization,
     authorize,
@@ -499,6 +500,32 @@ def test_credentials_failures_are_sanitized_shared_errors(
         assert "Authorize the account again" in error.message
         assert "token file" not in error.message
     assert selected == []
+
+
+@pytest.mark.parametrize("operation", ["get", "list_upcoming"])
+def test_sdk_refresh_failure_after_unauthorized_read_is_sanitized(
+    monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    grant = _credentials("a")
+    request = Mock(return_value=(Response({"status": "401"}), b"{}"))
+    refresh = Mock(side_effect=RefreshError("invalid_grant: private provider detail"))
+    monkeypatch.setattr("httplib2.Http.request", request)
+    monkeypatch.setattr(Credentials, "refresh", refresh)
+    service = create_calendar_service(credentials=grant)
+
+    with pytest.raises(CalendarError) as raised:
+        if operation == "get":
+            service.get("event-1")
+        else:
+            service.list_upcoming(*WINDOW)
+
+    request.assert_called_once()
+    refresh.assert_called_once()
+    error = raised.value
+    assert error.code == ErrorCode.PROVIDER_UNAVAILABLE
+    assert error.retryable is False
+    assert "Authorize the account again" in error.message
+    assert "private provider detail" not in f"{error} {error.details!r}"
 
 
 class TestPackageConformanceWithCredentials(_GoogleConformance):

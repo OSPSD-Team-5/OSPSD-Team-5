@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from contextlib import closing
 
 from calendar_contract import Event
-from google.auth.exceptions import TransportError
+from google.auth.exceptions import RefreshError, TransportError
 from googleapiclient.errors import HttpError  # type: ignore[import-untyped]
 from httplib2 import HttpLib2Error  # type: ignore[import-untyped]
 from pydantic import ValidationError
@@ -72,6 +72,8 @@ class GoogleEventReader:
                         .get(calendarId="primary", eventId=event_id)
                         .execute()
                     )
+        except RefreshError as error:
+            raise CalendarAuthenticationError(provider=True) from error
         except HttpError as error:
             if error.resp.status in (404, 410):
                 raise EventNotFoundError from error
@@ -117,6 +119,8 @@ class GoogleEventReader:
                     if not isinstance(token, str) or not token:
                         break
                     page_token = token
+        except RefreshError as error:
+            raise CalendarAuthenticationError(provider=True) from error
         except HttpError as error:
             raise _read_failure(error) from error
         except (TransportError, HttpLib2Error, RequestException, OSError) as error:
