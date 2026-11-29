@@ -68,9 +68,11 @@ explicit browser session and CSRF design. Prefer one origin for the first
 release, subject to Jim, Juno and Ka Pui's review and an assumption experiment.
 No hosting product or public domain has been selected.
 
-**Persistence proposal:** managed Postgres, with Neon and Supabase as candidates.
-Choose one after checking account access, region, connection mode, current
-limits and restore options. Niriti owns schema/migrations; Kristie owns
+**Persistence environment decision:** Kristie selected Neon managed Postgres;
+Supabase remains an alternative. [Windows setup and checks](HW3_POSTGRES_SETUP.md)
+document the decision and operator steps. Provisioning and live checks are pending;
+account access, actual limits and restore options must be recorded during setup.
+Niriti owns schema/migrations; Kristie owns
 environment setup and recovery tooling; Jim owns encrypted credential records.
 Use TLS, bounded pools and separately authorized migration/backup access.
 Budget total connections across all API/agent instances plus operator headroom.
@@ -150,7 +152,7 @@ Reuse the existing dashboard/alerts where appropriate, extending them for runs.
 | Decision needed | Confirm with | Needed before |
 | --- | --- | --- |
 | Single-origin topology, route ownership, cookie/CSRF and exact callback URLs | Jim, Ka Pui, Juno | Origin experiment, OAuth registration and web routing |
-| DB provider/account, TLS/pool mode, schema/migration command and key recovery | Niriti, Jim | DB provisioning and backup tools |
+| Existing DB constraints, app driver/pool mode, schema/migration command and key recovery | Niriti, Jim | App/deployment integration; initial managed DB setup may proceed independently |
 | Agent entrypoint, port, health, env/secret names, execution lifetime and session verification | Juno, Jim | Agent build/deploy definition |
 | UI build output and API/agent OpenAPI routes | Ka Pui, Niriti, Juno | Hosting and client/deploy smoke |
 | One or two risky assumptions and promised scenario capabilities | Product/API owners and Kristie | Running scoped assumption experiments |
