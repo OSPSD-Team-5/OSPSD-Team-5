@@ -7,6 +7,7 @@ import os
 import secrets
 import time
 from dataclasses import dataclass, replace
+from datetime import datetime
 from enum import StrEnum
 from http.client import HTTPException as TransportError
 from http.client import HTTPSConnection
@@ -95,10 +96,8 @@ def endpoint(
         raw = response.read(65537)
         if len(raw) > 65536:
             raise ProviderUnavailable
-        if response.status == 401:
-            raise ReconnectRequired
         if not 200 <= response.status < 300:
-            if response.status == 400:
+            if response.status in (400, 401):
                 try:
                     rejection = json.loads(raw)
                 except ValueError:
@@ -109,6 +108,8 @@ def endpoint(
                 ):
                     raise ReconnectRequired
             raise ProviderUnavailable
+        if method == "DELETE" or parts.path.endswith("/revoke"):
+            return {}
         if form_response:
             return dict(parse_qsl(raw.decode(), strict_parsing=True))
         if not raw:
@@ -227,13 +228,28 @@ class ProviderClient:
                 "https://api.trello.com/1/members/me?fields=id,username",
                 authorization=self.trello_header(token),
             )
+            details = endpoint(
+                "GET",
+                "https://api.trello.com/1/tokens/"
+                + quote(token, safe="")
+                + "?fields=idMember,dateExpires",
+                authorization=self.trello_header(token),
+            )
+            if field(details, "idMember") != field(account, "id"):
+                raise ProviderUnavailable
+            try:
+                expiry = datetime.fromisoformat(field(details, "dateExpires"))
+                if expiry.tzinfo is None or expiry.timestamp() <= now:
+                    raise ValueError
+            except ValueError:
+                raise ProviderUnavailable from None
             return Grant(
                 field(account, "id"),
                 field(account, "username"),
                 token,
                 "",
                 TRELLO_SCOPE,
-                now + 30 * 86400,
+                int(expiry.timestamp()),
             )
         data = self.oauth_tokens(
             {
@@ -277,8 +293,17 @@ class ProviderClient:
         replacement = data.get("refresh_token", grant.refresh)
         if not isinstance(replacement, str) or not replacement:
             raise ProviderUnavailable
+        scopes = data.get("scope", grant.scopes)
+        needed = (
+            {"https://www.googleapis.com/auth/calendar.events"}
+            if self.provider == Provider.CALENDAR
+            else set(DBX_SCOPES.split())
+        )
+        if not isinstance(scopes, str) or not needed.issubset(scopes.split()):
+            raise ReconnectRequired
         return replace(
             grant,
+            scopes=scopes,
             access=field(data, "access_token"),
             refresh=replacement,
             expires=int(time.time()) + lifetime(data),

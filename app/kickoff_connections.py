@@ -100,7 +100,7 @@ def connection_callback(
             else:
                 updated = db.execute(
                     text("""
-                    UPDATE kickoff_connections SET status='connected',account_id=:account,account_label=:label,sealed_grant=:blob
+                    UPDATE kickoff_connections SET status='connected',account_id=:account,account_label=:label,consent_expires_at=:consent_expiry,sealed_grant=:blob
                     WHERE user_id=:owner AND provider=:provider AND EXISTS (
                         SELECT 1 FROM kickoff_sessions WHERE session_hash=:browser AND user_id=:owner AND expires_at>:now)
                 """),
@@ -108,6 +108,7 @@ def connection_callback(
                         **keys,
                         "account": grant.account_id,
                         "label": grant.account_label,
+                        "consent_expiry": grant.expires if trello else None,
                         "blob": seal(owner, provider, asdict(grant)),
                         "now": int(time.time()),
                     },
@@ -134,7 +135,7 @@ def disconnect(provider: Provider, session: Active, store: Store) -> dict[str, s
         )
         db.execute(
             text("""
-            UPDATE kickoff_connections SET status='disconnected',account_id=NULL,account_label=NULL,sealed_grant=NULL
+            UPDATE kickoff_connections SET status='disconnected',account_id=NULL,account_label=NULL,consent_expires_at=NULL,sealed_grant=NULL
             WHERE user_id=:owner AND provider=:provider
         """),
             keys,

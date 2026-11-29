@@ -2,7 +2,7 @@ CREATE TABLE kickoff_connections (
     user_id TEXT NOT NULL REFERENCES kickoff_accounts(id) ON DELETE CASCADE,
     provider TEXT NOT NULL CHECK (provider IN ('calendar','dropbox','trello')),
     status TEXT NOT NULL CHECK (status IN ('connected','reconnect_required','disconnected')),
-    account_id TEXT, account_label TEXT, sealed_grant TEXT,
+    account_id TEXT, account_label TEXT, consent_expires_at BIGINT, sealed_grant TEXT,
     PRIMARY KEY (user_id, provider)
 );
 

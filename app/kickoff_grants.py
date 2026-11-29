@@ -62,9 +62,11 @@ def connection_status(store: SessionStore, owner: str) -> list[dict[str, str | N
     with store.engine.connect() as db:
         rows = db.execute(
             text(
-                "SELECT provider, status, account_label FROM kickoff_connections WHERE user_id=:owner"
+                """SELECT provider, CASE WHEN status='connected' AND consent_expires_at<=:now
+                THEN 'reconnect_required' ELSE status END AS status, account_label
+                FROM kickoff_connections WHERE user_id=:owner"""
             ),
-            {"owner": owner},
+            {"owner": owner, "now": int(time.time())},
         )
         known = {row.provider: row for row in rows}
     return [
@@ -82,10 +84,11 @@ def locked(db: Connection, owner: str, provider: Provider) -> tuple[str, str | N
     # A write lock serializes grant rotation, reconnect and disconnect on all API instances.
     row = db.execute(
         text("""
-        UPDATE kickoff_connections SET status=status WHERE user_id=:owner AND provider=:provider
+        UPDATE kickoff_connections SET status=CASE WHEN status='connected' AND consent_expires_at<=:now
+        THEN 'reconnect_required' ELSE status END WHERE user_id=:owner AND provider=:provider
         RETURNING status, sealed_grant
     """),
-        {"owner": owner, "provider": provider},
+        {"owner": owner, "provider": provider, "now": int(time.time())},
     ).first()
     return (row.status, row.sealed_grant) if row else ("disconnected", None)
 
@@ -112,7 +115,10 @@ def get_connection(
         if status != "connected" or not blob:
             raise ReconnectRequired
         grant = open_grant(owner, provider, blob)
-        if grant.expires > int(time.time()) + 30:
+        margin = {Provider.CALENDAR: 240, Provider.DROPBOX: 30, Provider.TRELLO: 0}[
+            provider
+        ]
+        if grant.expires > int(time.time()) + margin:
             return ProviderAccess.from_grant(grant)
         try:
             refreshed = ProviderClient(provider).renew(grant)

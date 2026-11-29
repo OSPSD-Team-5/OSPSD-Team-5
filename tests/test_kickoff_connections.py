@@ -51,6 +51,8 @@ class ProviderTransport:
                 and "oauth_signature=" in authorization
             )
             return {"oauth_token": "trello-access"}
+        if "/tokens/" in url and method == "GET":
+            return {"idMember": "trello-account", "dateExpires": "2099-01-01T00:00:00Z"}
         if "/members/me" in url:
             return {"id": "trello-account", "username": "Trello Student"}
         if "userinfo" in url:
