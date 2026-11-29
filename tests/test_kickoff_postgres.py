@@ -156,3 +156,17 @@ def test_postgres_restart_rotation_and_revocation(
             text("SELECT count(*) FROM kickoff_run_access WHERE run_id=:run"),
             {"run": run},
         )
+
+    csrf = google.login(a)
+    removed = a.post(
+        "/api/auth/deletion-request",
+        json={"confirm": "delete my account"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert removed.status_code == 202
+    with store.engine.connect() as db:
+        assert db.scalar(
+            text("SELECT deletion_requested_at FROM kickoff_accounts WHERE id=:user"),
+            {"user": user},
+        )
+    assert other.get("/api/auth/session").status_code == 200

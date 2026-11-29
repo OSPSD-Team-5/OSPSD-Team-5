@@ -159,3 +159,13 @@ def report_revoked(
             """),
                 {"owner": owner, "provider": provider},
             )
+
+
+def revoke_remote(owner: str, provider: Provider, blob: str | None) -> str:
+    if blob:
+        try:
+            ProviderClient(provider).revoke(open_grant(owner, provider, blob))
+            return "revoked"
+        except ProviderUnavailable, ReconnectRequired:
+            pass
+    return "unconfirmed"

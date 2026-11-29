@@ -176,3 +176,28 @@ def test_kickoff_mode_serves_only_m2_routes(
             missing.status_code == 404
             and missing.headers["cache-control"] == "private, no-store"
         )
+
+
+def test_removal_request_needs_recent_login_and_stops_new_access(
+    google: GoogleStub, store: SessionStore
+) -> None:
+    a, b, old = browser(), browser(), browser()
+    csrf = google.login(a)
+    google.login(old)
+    google.login(b, "student-b")
+    path = "/api/auth/deletion-request"
+    confirm = {"confirm": "delete my account"}
+    assert a.post(path, json=confirm).status_code == 403
+    assert a.post(path, json={}, headers={"X-CSRF-Token": csrf}).status_code == 422
+    with store.engine.begin() as db:
+        db.execute(text("UPDATE kickoff_sessions SET authenticated_at=0"))
+    assert a.post(path, json=confirm, headers={"X-CSRF-Token": csrf}).status_code == 403
+    a.post(LOGOUT, headers={"X-CSRF-Token": csrf})
+    csrf = google.login(a)
+    assert a.post(path, json=confirm, headers={"X-CSRF-Token": csrf}).status_code == 202
+    assert old.get(SESSION).status_code == 401
+    assert b.get(SESSION).status_code == 200
+    state = google.begin(a)
+    assert (
+        a.get(CALLBACK, params={"state": state, "code": "test-code"}).status_code == 403
+    )

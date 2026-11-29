@@ -41,6 +41,7 @@ OPERATIONS = {
     "get_session": "session",
     "logout": "logout",
     "logout_all": "logout_all",
+    "request_deletion": "request_deletion",
     "start_connection": "connection_start",
     "connection_callback": "connection_callback",
     "disconnect": "disconnect",

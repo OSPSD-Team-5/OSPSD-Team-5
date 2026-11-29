@@ -1,19 +1,24 @@
 """Browser endpoints for Kickoff's Google login and server-side sign-out."""
 
 import secrets
-from typing import Annotated
+import time
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy import text
 
 from app.kickoff_google import CALLBACK, GOOGLE_ISSUER, GoogleLogin, get_google_login
-from app.kickoff_grants import connection_status
+from app.kickoff_grants import connection_status, revoke_remote
 from app.kickoff_limits import Limit, check_limit
+from app.kickoff_providers import Provider
 from app.kickoff_sessions import (
     LOGIN_SECONDS,
     SESSION_SECONDS,
     Session,
     SessionStore,
+    digest,
     get_session_store,
 )
 
@@ -132,6 +137,66 @@ def logout(cookie: Browser, store: Store) -> Response:
 )
 def logout_all(cookie: Browser, store: Store) -> Response:
     return end_session(cookie, store, everywhere=True)
+
+
+class RemovalConfirmation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirm: Literal["delete my account"]
+
+
+@router.post(
+    "/api/auth/deletion-request", status_code=202, dependencies=[Depends(check_csrf)]
+)
+def request_deletion(
+    confirmation: RemovalConfirmation,
+    cookie: Browser,
+    session: Annotated[Session, Depends(active_session)],
+    store: Store,
+) -> Response:
+    """Stop new access. The team reconciles pending work before purging the account."""
+    owner = session.user_id
+    now = int(time.time())
+    with store.engine.begin() as db:
+        requested = db.execute(
+            text("""
+            UPDATE kickoff_accounts SET deletion_requested_at=:now
+            WHERE id=:owner AND deletion_requested_at IS NULL AND EXISTS (
+              SELECT 1 FROM kickoff_sessions WHERE session_hash=:browser AND user_id=:owner
+                AND expires_at>:now AND authenticated_at>=:recent)
+        """),
+            {
+                "owner": owner,
+                "browser": digest(cookie),
+                "now": now,
+                "recent": now - 300,
+            },
+        )
+        if not requested.rowcount:
+            raise HTTPException(
+                403, "Sign out and sign in again to request account removal."
+            )
+        db.execute(
+            text("DELETE FROM kickoff_sessions WHERE user_id=:owner"), {"owner": owner}
+        )
+        rows = db.execute(
+            text("""
+            DELETE FROM kickoff_connections WHERE user_id=:owner
+            RETURNING provider,status,sealed_grant
+        """),
+            {"owner": owner},
+        ).all()
+    unconfirmed = [
+        row.provider
+        for row in rows
+        if row.status != "disconnected"
+        and revoke_remote(owner, Provider(row.provider), row.sealed_grant) != "revoked"
+    ]
+    response = JSONResponse(
+        {"status": "pending_removal", "revocation_unconfirmed": unconfirmed},
+        status_code=202,
+    )
+    response.delete_cookie(COOKIE, secure=True, httponly=True, samesite="lax")
+    return response
 
 
 # Only these routes use Kickoff sessions in place of the legacy hosted bearer.

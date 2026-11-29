@@ -86,26 +86,33 @@ class SessionStore:
         cookie = secrets.token_urlsafe(32)
         with self.engine.begin() as db:
             identity = {"issuer": issuer, "subject": subject}
-            db.execute(
+            # Lock the account through session creation so a concurrent removal
+            # request either revokes this session or prevents it from being issued.
+            user_id = db.scalar(
                 text("""
-                INSERT INTO kickoff_accounts (id, issuer, subject)
-                VALUES (:id, :issuer, :subject) ON CONFLICT (issuer, subject) DO NOTHING
+                INSERT INTO kickoff_accounts (id,issuer,subject) VALUES (:id,:issuer,:subject)
+                ON CONFLICT (issuer,subject) DO UPDATE
+                  SET deletion_requested_at=kickoff_accounts.deletion_requested_at
+                  WHERE kickoff_accounts.deletion_requested_at IS NULL RETURNING id
             """),
                 {**identity, "id": str(uuid4())},
             )
-            user_id = db.execute(
+            if user_id is None:
+                raise HTTPException(403, "Account removal is pending.")
+            now = int(time.time())
+            db.execute(
                 text("""
-                INSERT INTO kickoff_sessions (session_hash, user_id, csrf_token, expires_at)
-                SELECT :session, id, :csrf, :expires FROM kickoff_accounts
-                WHERE issuer = :issuer AND subject = :subject RETURNING user_id
+                INSERT INTO kickoff_sessions (session_hash,user_id,csrf_token,expires_at,authenticated_at)
+                VALUES (:session,:owner,:csrf,:expires,:now)
             """),
                 {
-                    **identity,
                     "session": digest(cookie),
+                    "owner": user_id,
                     "csrf": secrets.token_urlsafe(32),
-                    "expires": int(time.time()) + SESSION_SECONDS,
+                    "expires": now + SESSION_SECONDS,
+                    "now": now,
                 },
-            ).scalar_one()
+            )
         return cookie, str(user_id)
 
     def lookup(self, cookie: str) -> Session | None:

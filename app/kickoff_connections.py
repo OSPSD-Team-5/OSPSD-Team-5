@@ -9,7 +9,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy import text
 
 from app.kickoff_auth import Browser, Store, active_session, check_csrf
-from app.kickoff_grants import locked, open_grant, reveal, seal
+from app.kickoff_grants import locked, reveal, revoke_remote, seal
 from app.kickoff_providers import (
     Provider,
     ProviderClient,
@@ -140,12 +140,9 @@ def disconnect(provider: Provider, session: Active, store: Store) -> dict[str, s
         """),
             keys,
         )
-        remote = "not_connected" if status == "disconnected" else "unconfirmed"
-        if blob:
-            try:
-                grant = open_grant(owner, provider, blob)
-                ProviderClient(provider).revoke(grant)
-                remote = "revoked"
-            except ProviderUnavailable, ReconnectRequired:
-                pass
+        remote = (
+            "not_connected"
+            if status == "disconnected"
+            else revoke_remote(owner, provider, blob)
+        )
     return {"status": "disconnected", "provider_revocation": remote}
