@@ -82,7 +82,7 @@ class SessionStore:
             ).first()
         return LoginAttempt(*row) if row else None
 
-    def sign_in(self, issuer: str, subject: str) -> str:
+    def sign_in(self, issuer: str, subject: str) -> tuple[str, str]:
         cookie = secrets.token_urlsafe(32)
         with self.engine.begin() as db:
             identity = {"issuer": issuer, "subject": subject}
@@ -93,11 +93,11 @@ class SessionStore:
             """),
                 {**identity, "id": str(uuid4())},
             )
-            db.execute(
+            user_id = db.execute(
                 text("""
                 INSERT INTO kickoff_sessions (session_hash, user_id, csrf_token, expires_at)
                 SELECT :session, id, :csrf, :expires FROM kickoff_accounts
-                WHERE issuer = :issuer AND subject = :subject
+                WHERE issuer = :issuer AND subject = :subject RETURNING user_id
             """),
                 {
                     **identity,
@@ -105,8 +105,8 @@ class SessionStore:
                     "csrf": secrets.token_urlsafe(32),
                     "expires": int(time.time()) + SESSION_SECONDS,
                 },
-            )
-        return cookie
+            ).scalar_one()
+        return cookie, str(user_id)
 
     def lookup(self, cookie: str) -> Session | None:
         with self.engine.connect() as db:

@@ -16,6 +16,7 @@ from google.oauth2 import id_token
 from sqlalchemy import text
 
 from app.kickoff_auth import Browser, Store, active_session, check_csrf
+from app.kickoff_limits import Limit, check_limit
 from app.kickoff_sessions import Session, SessionStore, digest
 
 router = APIRouter()
@@ -143,6 +144,8 @@ def run_owner(
             )
         if not isinstance(owner, str):
             raise HTTPException(403, "Run authorization denied.")
+        request.state.kickoff_actor = owner
+        check_limit(store, Limit.USER, owner)
         return owner
 
     return verify

@@ -114,6 +114,7 @@ def connection_callback(
                 )
                 if updated.rowcount:
                     result = "connected"
+    request.state.kickoff_result = result
     return RedirectResponse(
         f"/connections?provider={provider.value}&result={result}", 303
     )

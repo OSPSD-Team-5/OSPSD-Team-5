@@ -8,6 +8,7 @@ from fastapi.responses import RedirectResponse
 
 from app.kickoff_google import CALLBACK, GOOGLE_ISSUER, GoogleLogin, get_google_login
 from app.kickoff_grants import connection_status
+from app.kickoff_limits import Limit, check_limit
 from app.kickoff_sessions import (
     LOGIN_SECONDS,
     SESSION_SECONDS,
@@ -32,10 +33,12 @@ def require_cookie(request: Request) -> str:
 Browser = Annotated[str, Depends(require_cookie)]
 
 
-def active_session(cookie: Browser, store: Store) -> Session:
+def active_session(request: Request, cookie: Browser, store: Store) -> Session:
     session = store.lookup(cookie)
     if session is None:
         raise HTTPException(401, "Sign in required.")
+    request.state.kickoff_actor = session.user_id
+    check_limit(store, Limit.USER, session.user_id)
     return session
 
 
@@ -53,6 +56,9 @@ def set_cookie(response: Response, token: str, lifetime: int) -> None:
 
 @router.get("/api/auth/google/start")
 def start(request: Request, google: Google, store: Store) -> RedirectResponse:
+    check_limit(
+        store, Limit.LOGIN, request.client.host if request.client else "unknown"
+    )
     existing = request.cookies.get(COOKIE)
     if existing and store.lookup(existing):
         return RedirectResponse("/", status_code=303)
@@ -72,6 +78,7 @@ def callback(
     if len(state) != 1 or not (attempt := store.consume_login(cookie, state[0])):
         raise HTTPException(400, "Invalid or expired sign-in attempt.")
     if params.get("error") == "access_denied":
+        request.state.kickoff_result = "cancelled"
         response = RedirectResponse("/?signin=cancelled", status_code=303)
         response.delete_cookie(COOKIE, secure=True, httponly=True, samesite="lax")
         return response
@@ -80,7 +87,9 @@ def callback(
         raise HTTPException(400, "Google sign-in was unsuccessful.")
     subject = google.verified_subject(codes[0], attempt)
     response = RedirectResponse("/", status_code=303)
-    set_cookie(response, store.sign_in(GOOGLE_ISSUER, subject), SESSION_SECONDS)
+    token, user_id = store.sign_in(GOOGLE_ISSUER, subject)
+    request.state.kickoff_actor = user_id
+    set_cookie(response, token, SESSION_SECONDS)
     return response
 
 
