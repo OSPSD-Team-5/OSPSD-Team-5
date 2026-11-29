@@ -16,6 +16,7 @@ from app.errors import ErrorCode
 from app.event_provider import CalendarAuthenticationError
 from app.google_auth import hosted, hosted_authorization
 from app.kickoff_auth import AUTH_PATHS
+from app.kickoff_providers import ProviderUnavailable, ReconnectRequired
 from app.observability import RequestMetrics
 from app.tracing import create_tracer_provider
 
@@ -86,9 +87,19 @@ def validate_hosted_config() -> bytes:
 async def require_hosted_access(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
-    if request.url.path in AUTH_PATHS:
+    if request.url.path in AUTH_PATHS or request.url.path.startswith(
+        "/api/connections/"
+    ):
         try:
             response = await call_next(request)
+        except ProviderUnavailable:
+            response = JSONResponse(
+                {"detail": "Provider connection is unavailable."}, status_code=503
+            )
+        except ReconnectRequired:
+            response = JSONResponse(
+                {"detail": "Reconnect this provider."}, status_code=409
+            )
         except SQLAlchemyError:
             response = JSONResponse(
                 {"detail": "Session storage is unavailable."}, status_code=503

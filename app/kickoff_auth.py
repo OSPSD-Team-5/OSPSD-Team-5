@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 
 from app.kickoff_google import CALLBACK, GOOGLE_ISSUER, GoogleLogin, get_google_login
+from app.kickoff_grants import connection_status
 from app.kickoff_sessions import (
     LOGIN_SECONDS,
     SESSION_SECONDS,
@@ -86,19 +87,12 @@ def callback(
 @router.get("/api/auth/session")
 def get_session(
     session: Annotated[Session, Depends(active_session)],
+    store: Store,
 ) -> dict[str, object]:
     return {
         "user": {"id": session.user_id},
         "csrf_token": session.csrf_token,
-        "connections": [
-            {
-                "provider": provider,
-                "status": "disconnected",
-                "account_label": None,
-                "target_label": None,
-            }
-            for provider in ("calendar", "dropbox", "trello")
-        ],
+        "connections": connection_status(store, session.user_id),
     }
 
 
