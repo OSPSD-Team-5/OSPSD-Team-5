@@ -52,7 +52,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        directory: [infra, infra/ci, infra/observability]
+        directory: [infra, infra/ci, infra/observability, infra/agent]
     env:
       TF_IN_AUTOMATION: "true"
     steps:
@@ -70,5 +70,4 @@ jobs:
       - name: Validate Terraform
         run: terraform -chdir=${{ matrix.directory }} validate -no-color
       - name: Run Terraform tests
-        if: matrix.directory == 'infra' || matrix.directory == 'infra/ci' || matrix.directory == 'infra/observability'
         run: terraform -chdir=${{ matrix.directory }} test -no-color

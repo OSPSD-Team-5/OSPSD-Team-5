@@ -51,14 +51,15 @@ flowchart LR
     S --> G
 ```
 
-**Origin proposal:** expose UI, API and agent interaction through one HTTPS
+**Origin working handoff:** Juno and Jim agreed to expose UI, API and agent interaction through one HTTPS
 origin, with distinct routed paths. The browser's natural-language requests
 reach the agent service; fixed operations and approval recording reach the API.
-The routing layer forwards requests, not approval or business decisions. Jim
-must define how the agent validates a browser session without gaining provider
-credentials, and how OAuth callbacks, CSRF and cookie attributes fit this flow.
-Exact paths are not agreed or implemented. Reconcile PR #66's API-started run
-proposal with this routing before UI client generation or hosted auth testing.
+The routing layer forwards requests, not approval or business decisions. The
+API starts runs under `/api/*`; chat/progress/cancel reach `/agent/*`. Jim owns
+session/run/CSRF verification and backend-only run-token issuance. These are
+working contracts reflected in updated PR #66, not completed auth/routing code.
+Exact endpoints, hosting mechanism and callback URLs still need implementation
+and coordinated browser testing.
 
 Compare a hosting-layer reverse proxy with serving the UI and an agent proxy
 from the API origin. The former separates deployment but adds routing setup;
@@ -80,9 +81,13 @@ Agent state persists through API operations unless the team explicitly agrees
 to narrower direct DB access; do not give every service the DB owner role.
 SQLite is a development alternative, not the default durable store on Cloud Run.
 
-**Execution proposal:** separate API and agent deployments with distinct runtime
-identities. Infrastructure assumes neither an in-memory background job nor an
-extra worker until Juno confirms the execution/restart contract. An agent
+**Execution handoff:** Juno and Jim confirmed separate API/agent deployments,
+request-bound execution, polling and Agent state persisted through the API.
+The API starts a run; browser chat/progress/cancel reach the Agent, which asks
+the API to verify session/run/CSRF and obtain backend-only run authority.
+[Agent infrastructure](HW3_AGENT_INFRA.md) implements the deployment foundation;
+the real entrypoint, auth functions and public routing remain to be implemented.
+An agent
 timeout or service restart must not silently replay provider writes. A shared
 service identity proves a service, not the acting user; the API checks both
 service identity and current user/run authority before protected operations.
