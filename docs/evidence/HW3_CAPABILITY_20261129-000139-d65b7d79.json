@@ -1,0 +1,92 @@
+{
+  "started_utc": "2026-11-29T05:01:41.071837+00:00",
+  "provenance": {
+    "base_commit": "2b77eed6c99b3a2416b289bf84de151d7ee59c7a",
+    "dirty": true,
+    "packages": {
+      "team5-calendar": {
+        "version": "0.2.0",
+        "git_commit": null
+      },
+      "calendar-contract": {
+        "version": "0.1.0",
+        "git_commit": "db73e6261a93b0c3cc6aa0a48c4687f742aacc9b"
+      },
+      "issue-tracker-contract": {
+        "version": "1.1.0",
+        "git_commit": "18fb7ae6f9c9cf5dbfed7208114d036a582ba54c"
+      },
+      "team-4-issue-tracker-trello": {
+        "version": "1.0.0",
+        "git_commit": "c88ce2fd287f2524ba09ad5d94faf3983fdac08d"
+      },
+      "cloud-storage-api": {
+        "version": "0.2.0",
+        "git_commit": "664afc92f7cc0b2ee51cde6ddfa088cc3b37206c"
+      },
+      "dropbox-client-impl": {
+        "version": "0.1.0",
+        "git_commit": "fde60d4fb648df6defb918ff815fe940c525adc7"
+      },
+      "team1-dropbox-storage": {
+        "version": "0.1.0",
+        "git_commit": "784be97fc111338c6746b9d7288bf84a333a9b16"
+      }
+    },
+    "source_sha256": {
+      "scripts/verify_kickoff_capabilities.py": "640252ca17b6dba96db2f00a0369132f115a1cbed7f22f4d309b397b13df6e11",
+      "pyproject.toml": "13ad55e4b34c8af2e844daa01be433f650d80a97757459e0722093118f9d4f33",
+      "uv.lock": "6895699825467152eb99c400bd47fca6cf503e990151bef7d673b923d1829a28",
+      "app/storage_package.py": "01b9dded6e8fd4632273d54c3dcdc9f7a2069df7a5ae975315b7d3fc6953bf81",
+      "app/summary_storage.py": "18acd567cd2c743a283c816afad919b868e526dc1045ef9c3741e236536a25f5",
+      "app/issue_tracker_dependencies.py": "cdef9d91c1644c3a6140c881898797e23c9932633160bc32e9ff20ff35573391",
+      "packages/team5-calendar/src/team5_calendar/factory.py": "190f31abdbba42596a0c4a6a53227d4c990233a0a34a7653fb38898bfa006ace"
+    }
+  },
+  "contract_inspection": {
+    "result": "passed",
+    "issue_create_fields": [
+      "title"
+    ],
+    "issue_read_fields": [
+      "id",
+      "title"
+    ],
+    "title_limit": 256,
+    "prefixed_title_boundary": "256 accepted; 257 rejected without truncation",
+    "native_assignee_due_fields": "not provided; rejected by IssueCreate",
+    "calendar_upcoming_extension": true,
+    "scenario2_limitations": [
+      "list_issues is bounded and has no cursor; do not infer complete backlog coverage",
+      "Issue reads expose id/title, not due date, assignee or a native completion field",
+      "Kickoff must retain authoritative owner/due/completion state; title is display only",
+      "Calendar list_upcoming is an implementation extension, not a shared-contract promise"
+    ]
+  },
+  "result": "passed",
+  "scope": "test-account package probe; no UI/agent, hosted API, multi-user or independent human verification",
+  "reads": {
+    "trello_list_issues": "passed",
+    "trello_count": 1,
+    "trello_limit": 10,
+    "calendar_list_upcoming": "passed",
+    "calendar_count": 0,
+    "window_start": "2026-11-29T05:01:41+00:00",
+    "window_end": "2026-12-06T05:01:41+00:00",
+    "empty_reads": "valid call evidence only; not populated-result verification"
+  },
+  "documents": {
+    "result": "passed",
+    "checks": {
+      "handout_create_download_utf8": "passed",
+      "plan_create_download_utf8": "passed"
+    },
+    "cleanup": {
+      "/ospsd-team5-hw3/kickoff-capability-37ffced39b7a4feb980239e29990fd77-plan.md": "confirmed absent",
+      "/ospsd-team5-hw3/kickoff-capability-37ffced39b7a4feb980239e29990fd77-handout.md": "confirmed absent"
+    },
+    "uncertain_paths": []
+  },
+  "storage_implementation": "team3_dropbox",
+  "finished_utc": "2026-11-29T05:01:48.648780+00:00"
+}

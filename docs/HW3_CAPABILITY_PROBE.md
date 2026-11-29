@@ -25,7 +25,33 @@ Decision: retain authoritative owner/due/completion state in Kickoff, include
 owner/due in the Dropbox plan and use a validated title prefix for display.
 Track 1/2 implement this product representation. The probe does not implement
 plan storage, date filtering or determine what counts as completed work.
-Real provider read/upload checks below remain pending operator execution.
+Real provider read/upload checks completed in the operator run below. Browser
+session/routing and M2 per-user integration checks remain separate work.
+
+## Recorded test-account run
+
+Kristie ran the probe on November 29, 2026, 00:01:41-00:01:48 America/New_York,
+at `2b77eed6c99b3a2416b289bf84de151d7ee59c7a`:
+[successful evidence](evidence/HW3_CAPABILITY_20261129-000139-d65b7d79.json).
+
+| Capability | Observed result |
+| --- | --- |
+| Trello `list_issues(limit=10)` | Passed; returned one issue; private content omitted |
+| Calendar 0.2.0 `list_upcoming` | Passed; returned zero events for November 29 05:01:41 UTC through December 6 05:01:41 UTC. This is an empty-read check, not populated-result or complete Calendar coverage |
+| Team 3 Dropbox handout and plan | Two synthetic Markdown documents created; exact UTF-8 download comparisons passed |
+| Cleanup | Both paths confirmed absent; no uncertain paths |
+
+The record reports `dirty=true`. Review compared all seven recorded source hashes
+with the working tree and compared those files with the recorded commit,
+normalizing only CRLF/LF for the Git comparison: all matched. The two untracked
+capability evidence files were the only working-tree changes at review. Preserve
+the original dirty flag rather than rewriting it as a clean-checkout run.
+
+The preceding run stopped at configuration because the operator shell had no
+Trello/Dropbox settings. It reached neither provider reads nor document writes.
+That failed setup record is local troubleshooting material, not success evidence.
+No additional provider operation was performed to write this documentation.
+The installed Trello implementation was 1.0.0, not Track 2's planned 1.1.0.
 
 ## Scope and safety
 
