@@ -64,6 +64,8 @@ to its recorded commit, while final deployed verification remains separate.
 
 See [DEPLOYMENT.md](docs/DEPLOYMENT.md) for manual deployment and the
 [Level 2 pipeline/recovery procedure](docs/DEPLOYMENT.md#level-2-automated-deployment-and-recovery).
+For the serving version, health checks, logs, and rollback, start with the
+[Calendar operator guide](docs/OPERATOR.md).
 **Verify deployment, failure detection, and recovery are verified**, including
 real Google smoke and cleanup. The merged Level 4 revision `191b006` passed
 [automatic deployment](https://github.com/juno-junhyuk-lee/OSPSD-Team-5/actions/runs/43100667215),

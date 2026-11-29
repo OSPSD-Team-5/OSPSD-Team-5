@@ -75,6 +75,10 @@ One policy per SLO, each with two burn-rate conditions (Google SRE multiwindow p
 
 ## Runbook
 
+Use the [Calendar operator guide](OPERATOR.md#service-specific-failure-modes)
+to match service symptoms to telemetry and recovery actions. It includes
+Cloud Run health and log checks for incidents that produce no app metrics.
+
 1. Open the dashboard from the alert. Check the traffic panel first: no traffic means no data, not health.
 2. Find the operation with errors and read its outcome and source. `provider` points at Google Calendar; `service` points at our code or configuration.
 3. Open the [outcome logs](https://console.cloud.google.com/logs/query?project=ospsd-team5) for that operation and follow a trace ID into Cloud Trace to see which Google call failed or was slow.
