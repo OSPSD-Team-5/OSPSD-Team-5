@@ -67,7 +67,10 @@ the latter reduces hosting components but adds proxy code and timeout concerns.
 Independent public UI/API/agent origins are another option, requiring an
 explicit browser session and CSRF design. Prefer one origin for the first
 release, subject to Jim, Juno and Ka Pui's review and an assumption experiment.
-No hosting product or public domain has been selected.
+Firebase Hosting is now the prepared candidate; it is not deployed or team-approved.
+[Hosting preparation and handoff](HW3_HOSTING.md) records its `__session` cookie
+and 60-second request constraints, pending Jim/Juno confirmation, and the required
+real UI/backend/browser checks. The private Agent foundation remains unchanged.
 
 **Persistence environment decision:** Kristie selected Neon managed Postgres;
 Supabase remains an alternative. [Windows setup and checks](HW3_POSTGRES_SETUP.md)
