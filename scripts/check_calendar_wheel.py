@@ -40,7 +40,7 @@ assert not any(
     or name == "app.main"
     for name in sys.modules
 )
-assert distribution("team5-calendar").version == "0.1.0"
+assert distribution("team5-calendar").version == "0.2.0"
 contract = distribution("calendar-contract")
 assert contract.version == "0.1.0"
 source = json.loads(contract.read_text("direct_url.json") or "{}")

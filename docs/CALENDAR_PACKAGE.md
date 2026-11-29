@@ -10,7 +10,7 @@ The consumer deploys its combined API through its own pipeline.
 | Dependency | Responsibility |
 | --- | --- |
 | `calendar-contract` v0.1.0, commit `db73e6261a93b0c3cc6aa0a48c4687f742aacc9b` | Shared models, errors, four-method protocol, conformance suite |
-| `team5-calendar` 0.1.0 candidate | Google authorization and Calendar operations, imported as `team5_calendar` |
+| `team5-calendar` 0.2.0 | Google authorization and Calendar operations, imported as `team5_calendar` |
 
 The implementation uses the shared types directly. It does not modify the
 agreement among Teams 2, 5, and 7 or put Google-specific code in the contract
@@ -18,14 +18,9 @@ repository. Team 5's existing `get_calendar_service` FastAPI dependency remains
 the internal handoff for the composed workflow. External consumers use the
 ordinary Python factory below instead of importing Team 5's `app` package.
 
-The [package README](../packages/team5-calendar/README.md) contains a fixed GitHub
-install command for stable-contract candidate
-`d19165f9b5e17ed5b63f1d21328513d61334da46`, plus local-wheel installation and OAuth
-commands. This candidate is committed and pushed, with [PR #57](https://github.com/juno-junhyuk-lee/OSPSD-Team-5/pull/57)
-under review. Earlier GitHub installation and live Google evidence used `rc.1`;
-those historical checks remain tied to their recorded revisions.
-A new implementation release tag remains pending. Existing published tags,
-including `v0.1.0-beta.6`, are not moved.
+The [package README](../packages/team5-calendar/README.md) provides the pinned
+GitHub install command, local-wheel installation and OAuth setup. Earlier
+installation and live Google results are recorded with their tested revisions.
 Implementation versioning is separate from the shared contract version.
 
 Python 3.14 or newer is required, including in the consumer's dependency
@@ -42,7 +37,7 @@ calendar-contract = { git = "https://github.com/Airbus-A330/OSPSD-Calendar.git",
 This matches the package's direct Git reference without an override. The
 stable tag changes neither the shared models/validation nor the service/error
 definitions relative to `rc.1`; it adds HTTP conformance support and removes
-an unintended root export. Version `0.1.0` remains the distribution version.
+an unintended root export.
 
 ## Google setup and credential ownership
 
@@ -150,7 +145,7 @@ uv build --wheel packages/team5-calendar --out-dir /tmp/team5-calendar-dist
 TEAM5_CONSUMER=$(mktemp -d)
 uv venv --python 3.14 "$TEAM5_CONSUMER/.venv"
 uv pip install --python "$TEAM5_CONSUMER/.venv/bin/python" \
-  /tmp/team5-calendar-dist/team5_calendar-0.1.0-py3-none-any.whl
+  /tmp/team5-calendar-dist/team5_calendar-0.2.0-py3-none-any.whl
 cd "$TEAM5_CONSUMER"
 mkdir app
 touch app/__init__.py
@@ -179,9 +174,9 @@ automated install boundary check:
 ```sh
 uv build --wheel packages/team5-calendar --out-dir /tmp/team5-calendar-dist
 uv run python scripts/check_calendar_wheel.py \
-  /tmp/team5-calendar-dist/team5_calendar-0.1.0-py3-none-any.whl --installer uv
+  /tmp/team5-calendar-dist/team5_calendar-0.2.0-py3-none-any.whl --installer uv
 uv run python scripts/check_calendar_wheel.py \
-  /tmp/team5-calendar-dist/team5_calendar-0.1.0-py3-none-any.whl --installer pip
+  /tmp/team5-calendar-dist/team5_calendar-0.2.0-py3-none-any.whl --installer pip
 ```
 
 The uv check creates a clean consumer project that explicitly depends on both
@@ -189,14 +184,8 @@ the wheel and stable contract, runs `uv lock` and frozen sync with no overrides,
 and checks imports, namespace isolation, and shared authorization errors. The pip
 check installs the same two explicit dependencies in a separate seeded environment.
 
-This document describes the package candidate under review. Historical
-pinned-GitHub and live Google results retain their original `rc.1` provenance.
-The verification record separately identifies the new stable-contract checks.
-The stable-contract code is already committed and pushed. Teammate approval,
-independent release verification, an immutable implementation tag, and GitHub
-Release publication remain; see the [release draft](CALENDAR_PACKAGE_RELEASE.md).
-
-The final handoff to Team 1 consists of the fixed install revision, exact import
-and factory example, supported Python version, OAuth/token setup, shared error
-semantics, and observed create/read/cleanup evidence. Team 1 still needs to run
-and verify its own complete three-vertical workflow after integration.
+For the 0.2.0 handoff, see [PR #65](https://github.com/OSPSD-Team-5/OSPSD-Team-5/pull/65)
+and [issue #64](https://github.com/OSPSD-Team-5/OSPSD-Team-5/issues/64).
+The release adds in-memory per-user credentials and a timed-event read on the
+primary calendar. The token-file factory and shared CRUD interface remain
+available.

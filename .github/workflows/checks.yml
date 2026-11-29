@@ -27,7 +27,7 @@ jobs:
       - name: Check installed Calendar package
         run: |
           uv build --wheel packages/team5-calendar --out-dir "$RUNNER_TEMP/calendar-wheel"
-          uv run python scripts/check_calendar_wheel.py "$RUNNER_TEMP/calendar-wheel/team5_calendar-0.1.0-py3-none-any.whl"
+          uv run python scripts/check_calendar_wheel.py "$RUNNER_TEMP/calendar-wheel/team5_calendar-0.2.0-py3-none-any.whl"
       - name: Lint
         run: uv run ruff check .
       - name: Check formatting
