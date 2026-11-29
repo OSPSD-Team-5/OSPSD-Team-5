@@ -30,7 +30,7 @@ class IdentityCheckError(ValueError):
         self.checks = checks
 
 
-def identity_checks(row: Any) -> dict[str, bool]:
+def identity_checks(row: Any, *, client_tls: bool) -> dict[str, bool]:
     if not row or len(row) != 11:
         return {"identity_row_available": False}
     names = (
@@ -46,7 +46,8 @@ def identity_checks(row: Any) -> dict[str, bool]:
     return {
         "database_matches": row[0] == "kickoff",
         "runtime_role_matches": row[1] == RUNTIME_ROLE,
-        "tls_enabled": row[2] is True,
+        # pg_stat_ssl describes the backend hop, not client-to-Neon-proxy TLS.
+        "client_tls_enabled": client_tls is True,
         **{name: value is False for name, value in zip(names, row[3:], strict=True)},
     }
 
@@ -258,7 +259,7 @@ def bootstrap(connect: Connect, url: str, password: str, sql: Any) -> dict[str, 
     return {"result": "passed", "operation": "bootstrap", "runtime_role": "created"}
 
 
-def check_identity(connection: Any) -> None:
+def check_identity(connection: Any) -> dict[str, bool]:
     connection.execute("SET LOCAL statement_timeout = '10s'")
     row = connection.execute(
         "SELECT current_database(), current_user, s.ssl, "
@@ -269,9 +270,10 @@ def check_identity(connection: Any) -> None:
         "FROM pg_roles r JOIN pg_stat_ssl s ON s.pid = pg_backend_pid() "
         "WHERE r.rolname = current_user"
     ).fetchone()
-    checks = identity_checks(row)
+    checks = identity_checks(row, client_tls=connection.pgconn.ssl_in_use is True)
     if not all(checks.values()):
         raise IdentityCheckError(checks)
+    return checks
 
 
 def diagnose(connect: Connect, url: str, markers: list[str]) -> dict[str, Any]:
@@ -286,8 +288,7 @@ def diagnose(connect: Connect, url: str, markers: list[str]) -> dict[str, Any]:
             connection.execute("SET TRANSACTION READ ONLY")
             checks: dict[str, bool]
             try:
-                check_identity(connection)
-                checks = {"identity_and_privileges": True}
+                checks = check_identity(connection)
             except IdentityCheckError as error:
                 checks = error.checks
             stage = "inspect_probe_markers"

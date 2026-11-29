@@ -91,7 +91,12 @@ migrations and future backup/restore; use the pooled runtime URL for initial app
 integration after its driver is checked for transaction-pool compatibility.
 
 The operator tool forces certificate/hostname verification and channel binding,
-even if the copied URL says `sslmode=require`. On Windows, a non-ASCII certifi path
+even if the copied URL says `sslmode=require`. Its TLS check uses the client's
+libpq `connection.pgconn.ssl_in_use`, not the server's `pg_stat_ssl.ssl`, which
+describes a different hop behind a proxy. A false backend-hop flag does not
+prove the client connection is unencrypted; the tool still rejects a client
+connection without TLS and retains strict verification/channel binding.
+On Windows, a non-ASCII certifi path
 is copied to a unique ASCII directory under `PROGRAMDATA` (normally
 `C:\ProgramData`). A protected Windows ACL allows only the owner and SYSTEM,
 is inherited by the CA file, and is set when the directory is created. The copy

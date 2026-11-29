@@ -38,6 +38,7 @@ def connection_factory() -> tuple[Mock, list[MagicMock]]:
     connections = [MagicMock() for _ in range(3)]
     for connection in connections:
         connection.__enter__.return_value = connection
+        connection.pgconn.ssl_in_use = True
     return Mock(side_effect=connections), connections
 
 
@@ -70,9 +71,10 @@ def test_reject_wrong_target_before_connect(url: str, admin: bool) -> None:
         validate_url(url, bootstrap=admin)
 
 
-@pytest.mark.parametrize("column", range(2, 11))
-def test_require_tls_and_unprivileged_runtime(column: int) -> None:
+@pytest.mark.parametrize("column", range(3, 11))
+def test_require_unprivileged_runtime(column: int) -> None:
     connection = MagicMock()
+    connection.pgconn.ssl_in_use = True
     row = list(IDENTITY)
     row[column] = not row[column]
     connection.execute.return_value.fetchone.return_value = tuple(row)
@@ -207,4 +209,25 @@ def test_diagnose_reports_connection_stage_and_allowlisted_code_only() -> None:
 
 
 def test_missing_identity_row_is_explicitly_failed() -> None:
-    assert identity_checks(None) == {"identity_row_available": False}
+    assert identity_checks(None, client_tls=True) == {"identity_row_available": False}
+
+
+def test_proxy_backend_non_tls_does_not_reject_verified_client_tls() -> None:
+    connect, connections = connection_factory()
+    row = list(IDENTITY)
+    row[2] = False
+    connections[0].execute.return_value.fetchone.return_value = tuple(row)
+    result = diagnose(connect, RUNTIME, [])
+    assert result["result"] == "passed"
+    assert result["checks"]["client_tls_enabled"] is True
+    assert connect.call_args.kwargs["sslmode"] == "verify-full"
+    assert connect.call_args.kwargs["channel_binding"] == "require"
+
+
+def test_server_tls_cannot_mask_unencrypted_client_connection() -> None:
+    connect, connections = connection_factory()
+    connections[0].pgconn.ssl_in_use = False
+    connections[0].execute.return_value.fetchone.return_value = IDENTITY
+    result = diagnose(connect, RUNTIME, [])
+    assert result["result"] == "failed"
+    assert result["checks"]["client_tls_enabled"] is False
