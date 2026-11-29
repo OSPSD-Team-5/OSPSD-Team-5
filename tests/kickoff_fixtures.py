@@ -16,7 +16,7 @@ import pytest
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 
 from app import kickoff_google
 from app.kickoff_google import GoogleLogin, get_google_login
@@ -126,7 +126,13 @@ def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[SessionSt
                 db.executescript(schema.read_text())
     finally:
         db.close()
-    store = SessionStore(create_engine(f"sqlite:///{path}"))
+    engine = create_engine(f"sqlite:///{path}")
+
+    @event.listens_for(engine, "connect")
+    def enable_foreign_keys(connection: sqlite3.Connection, record: object) -> None:
+        connection.execute("PRAGMA foreign_keys=ON")
+
+    store = SessionStore(engine)
     monkeypatch.setattr(app, "dependency_overrides", app.dependency_overrides.copy())
     app.dependency_overrides[get_session_store] = lambda: store
     try:

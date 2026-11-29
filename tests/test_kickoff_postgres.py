@@ -14,6 +14,7 @@ from sqlalchemy import text
 from app.kickoff_grants import get_connection, open_grant
 from app.kickoff_providers import Provider, ReconnectRequired
 from app.kickoff_sessions import SessionStore, get_session_store
+from scripts.migrate_kickoff import migrate
 from tests.kickoff_fixtures import GoogleStub, browser
 from tests.test_kickoff_connections import ProviderTransport, start
 
@@ -70,13 +71,10 @@ def cluster(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[], None]]:
                 "ON_ERROR_STOP=1",
             )
             pg("psql", *psql, "-c", "CREATE ROLE kickoff_runtime LOGIN")
-            args = []
-            for migration in sorted(
-                (Path(__file__).resolve().parents[1] / "migrations").glob("*.sql")
-            ):
-                args.extend(["-f", str(migration)])
-            pg("psql", *psql, "--single-transaction", *args)
             query = urlencode({"host": scratch, "port": "54501"})
+            owner_url = "postgresql://test_owner@/postgres?" + query
+            assert len(migrate(owner_url)) == 5
+            assert migrate(owner_url) == []
             monkeypatch.setenv(
                 "DATABASE_URL", "postgresql://kickoff_runtime@/postgres?" + query
             )
