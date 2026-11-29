@@ -13,25 +13,20 @@ OAuth credentials held in memory by your service.
 
 ## Install and configure
 
-The stable-contract candidate is committed and pushed at
-[`d19165f9b5e17ed5b63f1d21328513d61334da46`](https://github.com/juno-junhyuk-lee/OSPSD-Team-5/commit/d19165f9b5e17ed5b63f1d21328513d61334da46)
-and is under review in [PR #57](https://github.com/juno-junhyuk-lee/OSPSD-Team-5/pull/57).
-Install that fixed candidate with:
+Install from the immutable implementation tag:
 
 ```sh
-pip install "team5-calendar @ git+https://github.com/juno-junhyuk-lee/OSPSD-Team-5.git@d19165f9b5e17ed5b63f1d21328513d61334da46#subdirectory=packages/team5-calendar"
+pip install "team5-calendar @ git+https://github.com/OSPSD-Team-5/OSPSD-Team-5.git@team5-calendar-v0.2.0#subdirectory=packages/team5-calendar"
 ```
 
-No implementation release tag has been published. Earlier pinned-commit
-installation and live Google evidence used `rc.1`; those records do not establish
-a new stable-contract live run. See the [verification record](../../docs/CALENDAR_PACKAGE_VERIFICATION.md)
-for each check's revision and scope.
+See the [verification record](../../docs/CALENDAR_PACKAGE_VERIFICATION.md) for
+the revision and scope of earlier checks.
 
 To test local changes instead, build and install a wheel from the repository root:
 
 ```sh
 uv build --wheel packages/team5-calendar --out-dir /tmp/team5-calendar-dist
-pip install /tmp/team5-calendar-dist/team5_calendar-0.1.0-py3-none-any.whl
+pip install /tmp/team5-calendar-dist/team5_calendar-0.2.0-py3-none-any.whl
 ```
 
 The implementation declares its tagged shared-contract dependency, so a clean
@@ -45,13 +40,6 @@ calendar-contract = { git = "https://github.com/Airbus-A330/OSPSD-Calendar.git",
 
 Using `rev` matches the direct Git reference in this package's metadata. No
 dependency override is needed when both declarations resolve to that revision.
-
-The intended immutable implementation tag is `team5-calendar-v0.1.0`. The command
-below is for use **after** that tag is published; it is not available yet:
-
-```sh
-pip install "team5-calendar @ git+https://github.com/juno-junhyuk-lee/OSPSD-Team-5.git@team5-calendar-v0.1.0#subdirectory=packages/team5-calendar"
-```
 
 Enable Google Calendar API in your Google Cloud project, configure a Desktop
 OAuth client, and authorize a dedicated test account. Keep the client JSON and

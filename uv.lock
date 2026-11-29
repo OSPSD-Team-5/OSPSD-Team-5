@@ -1333,7 +1333,7 @@ dependencies = [
 
 [[package]]
 name = "team5-calendar"
-version = "0.1.0"
+version = "0.2.0"
 source = { directory = "packages/team5-calendar" }
 dependencies = [
     { name = "calendar-contract" },

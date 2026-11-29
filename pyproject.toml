@@ -58,7 +58,7 @@ dependencies = [
     "starlette==1.7.0",
     "team-4-issue-tracker-trello==1.0.0",
     "team1-dropbox-storage",
-    "team5-calendar==0.1.0",
+    "team5-calendar==0.2.0",
     "typing-extensions==4.16.0",
     "typing-inspection==0.4.4",
     "uritemplate==4.2.0",
