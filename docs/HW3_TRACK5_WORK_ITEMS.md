@@ -60,6 +60,9 @@ R = safe launch, interruption and recovery of those scenarios.
 
 ## T5-06: Extend M2 delivery and release manifests
 
+Offline preparation: [M2 delivery audit and manifest](HW3_M2_DELIVERY.md).
+The draft validator is available; actual M2 build/deploy/smoke is still pending.
+
 - Supports S1/R; owner Kristie; depends on service builds and Niriti's migration contract.
 - Done: reviewed M2 commit deploys identifiable API/agent/UI artifacts through CI,
   migration compatibility is checked, and smoke exercises the promised path.
