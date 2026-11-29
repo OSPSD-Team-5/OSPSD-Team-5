@@ -189,3 +189,41 @@ def test_refresh_failure_and_reconnect(
     grant = get_connection(store, owner, p)
     report_revoked(store, owner, p, grant)
     assert states() == "reconnect_required"
+
+
+@pytest.mark.parametrize("provider", [Provider.CALENDAR, Provider.DROPBOX])
+def test_provider_pkce_matches_sent_verifier(
+    provider: Provider, transport: ProviderTransport
+) -> None:
+    import base64
+    import hashlib
+
+    from app.kickoff_providers import ProviderClient
+
+    auth = ProviderClient(provider).start()
+    query = parse_qs(urlsplit(auth.url).query)
+    digest = (
+        base64.urlsafe_b64encode(hashlib.sha256(auth.verifier.encode()).digest())
+        .rstrip(b"=")
+        .decode()
+    )
+    assert query["code_challenge"] == [digest]
+    assert auth.verifier not in auth.url
+
+
+def test_cancel_preserves_other_users_connection(
+    google: GoogleStub, store: SessionStore, transport: ProviderTransport
+) -> None:
+    a, b = browser(), browser()
+    acsrf = google.login(a)
+    google.login(b, "another-student")
+    provider = Provider.TRELLO
+    route = "/api/connections/trello/callback"
+    assert "connected" in b.get(route, params=start(b, provider)).headers["location"]
+    state = start(a, provider)["oauth_token"]
+    cancelled = a.get(route, params={"denied": state})
+    assert cancelled.headers["location"].endswith("result=cancelled")
+    assert a.get(route, params={"denied": state}).status_code == 400
+    a.delete("/api/connections/trello", headers={"X-CSRF-Token": acsrf})
+    owner = b.get("/api/auth/session").json()["user"]["id"]
+    assert get_connection(store, owner, provider).account_id == "trello-account"

@@ -1,7 +1,7 @@
 """Database-backed fixed-window limits shared by the API instances."""
 
-import time
 from enum import StrEnum
+from time import time
 
 from fastapi import HTTPException
 from sqlalchemy import text
@@ -18,7 +18,7 @@ PER_MINUTE = {Limit.LOGIN: 12, Limit.USER: 120}
 
 
 def check_limit(store: SessionStore, bucket: Limit, actor: str) -> None:
-    now = int(time.time())
+    now = int(time())
     resets = now - now % 60 + 60
     with store.engine.begin() as db:
         db.execute(

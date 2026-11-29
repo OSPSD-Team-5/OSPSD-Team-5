@@ -12,6 +12,7 @@ from tests.kickoff_fixtures import GoogleStub, browser
 def test_login_limit_persists_across_clients(
     store: SessionStore, google: GoogleStub, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr("app.kickoff_limits.time", lambda: 180.0)
     monkeypatch.setitem(PER_MINUTE, Limit.LOGIN, 1)
     assert browser().get("/api/auth/google/start").status_code == 303
     denied = browser().get("/api/auth/google/start")
@@ -26,6 +27,7 @@ def test_user_quota_and_sanitized_audit(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    monkeypatch.setattr("app.kickoff_limits.time", lambda: 180.0)
     caplog.set_level(logging.INFO, logger="calendar_service")
     a, b = browser(), browser()
     csrf = google.login(a)

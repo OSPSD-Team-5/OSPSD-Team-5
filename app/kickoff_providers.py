@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import json
+import logging
 import os
 import secrets
 import time
@@ -14,6 +15,9 @@ from http.client import HTTPSConnection
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
 from oauthlib.oauth1 import Client  # type: ignore[import-untyped]
+
+# OAuthlib's signer includes callback verifiers and signatures in debug records.
+logging.getLogger("oauthlib.oauth1.rfc5849").setLevel(logging.WARNING)
 
 
 class Provider(StrEnum):

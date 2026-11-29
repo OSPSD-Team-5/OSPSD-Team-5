@@ -115,6 +115,12 @@ def connection_callback(
                 )
                 if updated.rowcount:
                     result = "connected"
+                else:
+                    # The session expired during consent. Discard the new grant.
+                    try:
+                        ProviderClient(provider).revoke(grant)
+                    except ProviderUnavailable, ReconnectRequired:
+                        pass
     request.state.kickoff_result = result
     return RedirectResponse(
         f"/connections?provider={provider.value}&result={result}", 303
