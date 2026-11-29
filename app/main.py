@@ -32,6 +32,7 @@ from app.errors import (
 from app.google_auth import hosted
 from app.kickoff_auth import router as kickoff_auth_router
 from app.kickoff_connections import router as connections_router
+from app.kickoff_run_access import router as run_access_router
 from app.models import Calendar
 from app.observability import RequestTelemetryMiddleware
 from app.runtime import lifespan, require_hosted_access
@@ -235,3 +236,4 @@ app.include_router(workflow_router)
 app.include_router(kickoff_auth_router)
 
 app.include_router(connections_router)
+app.include_router(run_access_router)

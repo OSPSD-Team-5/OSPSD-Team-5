@@ -87,8 +87,11 @@ def validate_hosted_config() -> bytes:
 async def require_hosted_access(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
-    if request.url.path in AUTH_PATHS or request.url.path.startswith(
-        "/api/connections/"
+    path = request.url.path
+    if (
+        path in AUTH_PATHS
+        or path == "/api/runs"
+        or path.startswith(("/api/connections/", "/api/internal/runs/"))
     ):
         try:
             response = await call_next(request)
