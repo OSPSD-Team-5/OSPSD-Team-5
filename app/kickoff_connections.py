@@ -146,9 +146,9 @@ def disconnect(provider: Provider, session: Active, store: Store) -> dict[str, s
         """),
             keys,
         )
-        remote = (
-            "not_connected"
-            if status == "disconnected"
-            else revoke_remote(owner, provider, blob)
-        )
+    remote = (
+        "not_connected"
+        if status == "disconnected"
+        else revoke_remote(owner, provider, blob)
+    )
     return {"status": "disconnected", "provider_revocation": remote}

@@ -227,3 +227,45 @@ def test_cancel_preserves_other_users_connection(
     a.delete("/api/connections/trello", headers={"X-CSRF-Token": acsrf})
     owner = b.get("/api/auth/session").json()["user"]["id"]
     assert get_connection(store, owner, provider).account_id == "trello-account"
+
+
+def test_disconnect_commits_before_contacting_provider(
+    google: GoogleStub,
+    store: SessionStore,
+    transport: ProviderTransport,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = browser()
+    csrf = google.login(client)
+    owner = client.get("/api/auth/session").json()["user"]["id"]
+    path = "/api/connections/trello"
+    client.get(path + "/callback", params=start(client, Provider.TRELLO))
+    calls = []
+
+    def observe_revoke(
+        method: str, url: str, *, authorization: str
+    ) -> dict[str, object]:
+        assert method == "DELETE"
+        calls.append(method)
+        with store.engine.connect() as db:
+            row = db.execute(
+                text("""
+                SELECT status, sealed_grant FROM kickoff_connections
+                WHERE user_id=:owner AND provider='trello'
+            """),
+                {"owner": owner},
+            ).one()
+            assert tuple(row) == ("disconnected", None)
+        raise ProviderUnavailable
+
+    monkeypatch.setattr(kickoff_providers, "endpoint", observe_revoke)
+    headers = {"X-CSRF-Token": csrf}
+    assert client.delete(path, headers=headers).json() == {
+        "status": "disconnected",
+        "provider_revocation": "unconfirmed",
+    }
+    assert (
+        client.delete(path, headers=headers).json()["provider_revocation"]
+        == "not_connected"
+    )
+    assert calls == ["DELETE"]
