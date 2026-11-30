@@ -16,6 +16,7 @@ from app.kickoff_providers import (
     ProviderUnavailable,
     ReconnectRequired,
 )
+from app.kickoff_responses import DisconnectResponse
 from app.kickoff_sessions import LOGIN_SECONDS, Session, digest
 
 router = APIRouter(prefix="/api/connections")
@@ -127,8 +128,10 @@ def connection_callback(
     )
 
 
-@router.delete("/{provider}", dependencies=[Depends(check_csrf)])
-def disconnect(provider: Provider, session: Active, store: Store) -> dict[str, str]:
+@router.delete(
+    "/{provider}", response_model=DisconnectResponse, dependencies=[Depends(check_csrf)]
+)
+def disconnect(provider: Provider, session: Active, store: Store) -> DisconnectResponse:
     owner = session.user_id
     keys = {"owner": owner, "provider": provider}
     with store.engine.begin() as db:
@@ -146,9 +149,9 @@ def disconnect(provider: Provider, session: Active, store: Store) -> dict[str, s
         """),
             keys,
         )
-    remote = (
-        "not_connected"
+    return DisconnectResponse(
+        status="disconnected",
+        provider_revocation="not_connected"
         if status == "disconnected"
-        else revoke_remote(owner, provider, blob)
+        else revoke_remote(owner, provider, blob),
     )
-    return {"status": "disconnected", "provider_revocation": remote}

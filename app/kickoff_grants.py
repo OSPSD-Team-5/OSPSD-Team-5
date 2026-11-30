@@ -4,6 +4,7 @@ import json
 import os
 import time
 from dataclasses import asdict, dataclass
+from typing import Literal
 
 from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy import Connection, text
@@ -15,6 +16,7 @@ from app.kickoff_providers import (
     ProviderUnavailable,
     ReconnectRequired,
 )
+from app.kickoff_responses import ProviderConnection
 from app.kickoff_sessions import SessionStore
 
 
@@ -58,7 +60,7 @@ def open_grant(owner: str, provider: Provider, blob: str) -> Grant:
     )
 
 
-def connection_status(store: SessionStore, owner: str) -> list[dict[str, str | None]]:
+def connection_status(store: SessionStore, owner: str) -> list[ProviderConnection]:
     with store.engine.connect() as db:
         rows = db.execute(
             text(
@@ -70,12 +72,12 @@ def connection_status(store: SessionStore, owner: str) -> list[dict[str, str | N
         )
         known = {row.provider: row for row in rows}
     return [
-        {
-            "provider": p.value,
-            "status": known[p].status if p in known else "disconnected",
-            "account_label": known[p].account_label if p in known else None,
-            "target_label": None,
-        }
+        ProviderConnection(
+            provider=p,
+            status=known[p].status if p in known else "disconnected",
+            account_label=known[p].account_label if p in known else None,
+            target_label=None,
+        )
         for p in Provider
     ]
 
@@ -161,7 +163,9 @@ def report_revoked(
             )
 
 
-def revoke_remote(owner: str, provider: Provider, blob: str | None) -> str:
+def revoke_remote(
+    owner: str, provider: Provider, blob: str | None
+) -> Literal["revoked", "unconfirmed"]:
     if blob:
         try:
             ProviderClient(provider).revoke(open_grant(owner, provider, blob))

@@ -194,7 +194,14 @@ def test_removal_request_needs_recent_login_and_stops_new_access(
     assert a.post(path, json=confirm, headers={"X-CSRF-Token": csrf}).status_code == 403
     a.post(LOGOUT, headers={"X-CSRF-Token": csrf})
     csrf = google.login(a)
-    assert a.post(path, json=confirm, headers={"X-CSRF-Token": csrf}).status_code == 202
+    accepted = a.post(path, json=confirm, headers={"X-CSRF-Token": csrf})
+    assert accepted.status_code == 202
+    assert accepted.json() == {
+        "status": "pending_removal",
+        "revocation_unconfirmed": [],
+    }
+    assert "Max-Age=0" in accepted.headers["set-cookie"]
+    assert "__session" not in a.cookies
     assert old.get(SESSION).status_code == 401
     assert b.get(SESSION).status_code == 200
     state = google.begin(a)

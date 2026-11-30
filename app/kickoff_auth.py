@@ -5,7 +5,7 @@ import time
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import text
 
@@ -13,6 +13,7 @@ from app.kickoff_google import CALLBACK, GOOGLE_ISSUER, GoogleLogin, get_google_
 from app.kickoff_grants import connection_status, revoke_remote
 from app.kickoff_limits import Limit, check_limit
 from app.kickoff_providers import Provider
+from app.kickoff_responses import DeletionRequestResponse, SessionResponse, SessionUser
 from app.kickoff_sessions import (
     LOGIN_SECONDS,
     SESSION_SECONDS,
@@ -98,16 +99,16 @@ def callback(
     return response
 
 
-@router.get("/api/auth/session")
+@router.get("/api/auth/session", response_model=SessionResponse)
 def get_session(
     session: Annotated[Session, Depends(active_session)],
     store: Store,
-) -> dict[str, object]:
-    return {
-        "user": {"id": session.user_id},
-        "csrf_token": session.csrf_token,
-        "connections": connection_status(store, session.user_id),
-    }
+) -> SessionResponse:
+    return SessionResponse(
+        user=SessionUser(id=session.user_id),
+        csrf_token=session.csrf_token,
+        connections=connection_status(store, session.user_id),
+    )
 
 
 def check_csrf(
@@ -145,14 +146,18 @@ class RemovalConfirmation(BaseModel):
 
 
 @router.post(
-    "/api/auth/deletion-request", status_code=202, dependencies=[Depends(check_csrf)]
+    "/api/auth/deletion-request",
+    status_code=202,
+    response_model=DeletionRequestResponse,
+    dependencies=[Depends(check_csrf)],
 )
 def request_deletion(
     confirmation: RemovalConfirmation,
+    response: Response,
     cookie: Browser,
     session: Annotated[Session, Depends(active_session)],
     store: Store,
-) -> Response:
+) -> DeletionRequestResponse:
     """Stop new access. The team reconciles pending work before purging the account."""
     owner = session.user_id
     now = int(time.time())
@@ -186,17 +191,15 @@ def request_deletion(
             {"owner": owner},
         ).all()
     unconfirmed = [
-        row.provider
+        Provider(row.provider)
         for row in rows
         if row.status != "disconnected"
         and revoke_remote(owner, Provider(row.provider), row.sealed_grant) != "revoked"
     ]
-    response = JSONResponse(
-        {"status": "pending_removal", "revocation_unconfirmed": unconfirmed},
-        status_code=202,
-    )
     response.delete_cookie(COOKIE, secure=True, httponly=True, samesite="lax")
-    return response
+    return DeletionRequestResponse(
+        status="pending_removal", revocation_unconfirmed=unconfirmed
+    )
 
 
 # Only these routes use Kickoff sessions in place of the legacy hosted bearer.

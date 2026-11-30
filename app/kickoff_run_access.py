@@ -17,6 +17,7 @@ from sqlalchemy import text
 
 from app.kickoff_auth import Browser, Store, active_session, check_csrf
 from app.kickoff_limits import Limit, check_limit
+from app.kickoff_responses import StartRunResponse
 from app.kickoff_sessions import Session, SessionStore, digest
 
 router = APIRouter()
@@ -53,20 +54,25 @@ def agent_identity(request: Request) -> None:
         raise HTTPException(403, "Agent identity is not authorized.")
 
 
-@router.post("/api/runs", status_code=201, dependencies=[Depends(check_csrf)])
-def start_run(cookie: Browser, store: Store) -> dict[str, str]:
-    run = str(uuid4())
+@router.post(
+    "/api/runs",
+    status_code=201,
+    response_model=StartRunResponse,
+    dependencies=[Depends(check_csrf)],
+)
+def start_run(cookie: Browser, store: Store) -> StartRunResponse:
+    run = uuid4()
     with store.engine.begin() as db:
         result = db.execute(
             text("""
           INSERT INTO kickoff_run_access(run_id,session_hash)
           SELECT :run,session_hash FROM kickoff_sessions WHERE session_hash=:session AND expires_at>:now
         """),
-            {"run": run, "session": digest(cookie), "now": int(time.time())},
+            {"run": str(run), "session": digest(cookie), "now": int(time.time())},
         )
         if not result.rowcount:
             raise HTTPException(401, "Sign in required.")
-    return {"run_id": run}
+    return StartRunResponse(run_id=run)
 
 
 @router.post(
