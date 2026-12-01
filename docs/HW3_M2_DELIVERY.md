@@ -68,6 +68,9 @@ retain their existing separate format and cannot be fed into this validator.
 
 ## Work remaining before delivery can be enabled
 
+December 1 preparation: [separate migration context and strict execution guard](HW3_MIGRATION_DELIVERY.md)
+are available. They do not create a cloud job or change the existing API image.
+
 1. Ka Pui supplies the real UI build command and public configuration inventory.
    Juno supplies the Agent build/entrypoint and real runtime settings. Jim/Niriti
    supply the M2 API build, authentication and schema/migration commands.
