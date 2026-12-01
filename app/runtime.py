@@ -9,11 +9,14 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.cloud_telemetry import configure_cloud
 from app.errors import ErrorCode
 from app.event_provider import CalendarAuthenticationError
 from app.google_auth import hosted, hosted_authorization
+from app.kickoff_auth import AUTH_PATHS
+from app.kickoff_providers import ProviderUnavailable, ReconnectRequired
 from app.observability import RequestMetrics
 from app.tracing import create_tracer_provider
 
@@ -21,8 +24,8 @@ from app.tracing import create_tracer_provider
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     mode = os.getenv("CALENDAR_MODE", "local")
-    if mode not in {"local", "hosted"}:
-        raise RuntimeError("CALENDAR_MODE must be local or hosted.")
+    if mode not in {"local", "hosted", "kickoff"}:
+        raise RuntimeError("CALENDAR_MODE must be local, hosted or kickoff.")
     app.state.demo_bearer = None
     app.state.request_tracer = None
     app.state.request_metrics = None
@@ -84,6 +87,37 @@ def validate_hosted_config() -> bytes:
 async def require_hosted_access(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
+    path = request.url.path
+    kickoff = os.getenv("CALENDAR_MODE") == "kickoff"
+    if kickoff and path not in {"/health", "/ready"} and not path.startswith("/api/"):
+        return JSONResponse(
+            {"detail": "Not found."},
+            status_code=404,
+            headers={"Cache-Control": "private, no-store"},
+        )
+    if (
+        (kickoff and path.startswith("/api/"))
+        or path in AUTH_PATHS
+        or path == "/api/runs"
+        or path.startswith(("/api/connections/", "/api/internal/runs/"))
+    ):
+        try:
+            response = await call_next(request)
+        except ProviderUnavailable:
+            response = JSONResponse(
+                {"detail": "Provider connection is unavailable."}, status_code=503
+            )
+        except ReconnectRequired:
+            response = JSONResponse(
+                {"detail": "Reconnect this provider."}, status_code=409
+            )
+        except SQLAlchemyError:
+            response = JSONResponse(
+                {"detail": "Session storage is unavailable."}, status_code=503
+            )
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
     if hosted() and request.url.path not in {"/health", "/ready"}:
         expected = getattr(request.app.state, "demo_bearer", None)
         headers = request.headers.getlist("authorization")

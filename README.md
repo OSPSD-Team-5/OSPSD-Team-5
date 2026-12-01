@@ -2,6 +2,14 @@
 
 This is Team 5's repository for CS 3943 OSPSD.
 
+## Kickoff accounts and provider connections (HW3 Milestone 2)
+
+Kickoff uses Google sign-in and a separate consent step for each student's
+Calendar, Dropbox and Trello accounts. The API stores revocable sessions and
+encrypted grants in Postgres. Run the M2 API with `CALENDAR_MODE=kickoff`.
+See the [Track 3 integration guide](docs/KICKOFF_AUTH.md) for setup, browser
+routes, the Agent and Track 2 handoffs, account removal and verification.
+
 ## HW3 Milestone 1 integrations
 
 ### Calendar
