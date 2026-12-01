@@ -33,30 +33,46 @@ afterEach(() => {
 });
 
 describe("Quick schedule screen (Level 2 fixed workflow)", () => {
-  it("posts through the generated OpenAPI client and displays confirmed provider records", async () => {
-    setCsrfToken("csrf-test-123");
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          issue: { id: "6749a0000000000000000001", title: "Kickoff team check-in" },
-          event: {
-            id: "evt_123",
-            title: "Kickoff team check-in",
-            start: "2026-12-01T15:00:00Z",
-            end: "2026-12-01T15:30:00Z",
-          },
-          summary: {
-            id: "scheduled-issue-6749a-evt_123.md",
-            markdown: "# Kickoff team check-in\nSaved summary.",
-          },
-        }),
-        { status: 201, headers: { "Content-Type": "application/json" } },
-      ),
-    );
+  it("posts through the generated OpenAPI client when live and keeps 401 sessions out of Offline state", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/auth/session")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ detail: "Sign in required." }), {
+            status: 401,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            issue: { id: "6749a0000000000000000001", title: "Kickoff team check-in" },
+            event: {
+              id: "evt_123",
+              title: "Kickoff team check-in",
+              start: "2026-12-01T15:00:00Z",
+              end: "2026-12-01T15:30:00Z",
+            },
+            summary: {
+              id: "scheduled-issue-6749a-evt_123.md",
+              markdown: "# Kickoff team check-in\nSaved summary.",
+            },
+          }),
+          { status: 201, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+    });
 
     const user = userEvent.setup();
-    renderApp("/workflow", { previewMode: true });
+    renderApp("/workflow", { previewMode: false });
 
+    await waitFor(() => {
+      expect(screen.getByText(/sign in with google/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText("Offline")).not.toBeInTheDocument();
+
+    setCsrfToken("csrf-test-123");
     await user.click(await screen.findByRole("button", { name: /schedule across apps/i }));
 
     expect(
@@ -66,34 +82,63 @@ describe("Quick schedule screen (Level 2 fixed workflow)", () => {
     expect(screen.getByText("evt_123")).toBeInTheDocument();
     expect(screen.getByText("scheduled-issue-6749a-evt_123.md")).toBeInTheDocument();
 
-    const [requestArg] = fetchMock.mock.calls[0] ?? [];
+    const workflowCall = fetchMock.mock.calls.find(([arg]) => {
+      const url = arg instanceof Request ? arg.url : String(arg);
+      return url.includes("/workflows/scheduled-issues");
+    });
+    const requestArg = workflowCall?.[0];
     if (!(requestArg instanceof Request)) {
       throw new Error("Expected fetch to be called with a Request instance");
     }
     expect(requestArg.headers.get("X-CSRF-Token")).toBe("csrf-test-123");
   });
 
-  it("shows failed step and leftovers on a 502 partial failure without leaking raw text", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          error: {
-            code: "provider_error",
-            message: "RAW_SECRET_INTERNAL_STACK_TRACE",
-            retryable: false,
-            step: "summary",
-            leftovers: [
-              { kind: "issue", id: "T4-999", state: "created" },
-              { kind: "summary", id: null, state: "uncertain", path: "/ospsd/plan.md" },
-            ],
-          },
-        }),
-        { status: 502, headers: { "Content-Type": "application/json" } },
-      ),
-    );
-
+  it("uses a local preview result in Demo mode without sending a network request", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch");
     const user = userEvent.setup();
     renderApp("/workflow", { previewMode: true });
+
+    await user.click(await screen.findByRole("button", { name: /schedule across apps/i }));
+
+    expect(
+      await screen.findByText("Scheduled in Trello, Calendar, and Dropbox"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("evt_preview_01")).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("shows failed step and leftovers on a 502 partial failure without leaking raw text", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/auth/session")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ detail: "Sign in required." }), {
+            status: 401,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            error: {
+              code: "provider_error",
+              message: "RAW_SECRET_INTERNAL_STACK_TRACE",
+              retryable: false,
+              step: "summary",
+              leftovers: [
+                { kind: "issue", id: "T4-999", state: "created" },
+                { kind: "summary", id: null, state: "uncertain", path: "/ospsd/plan.md" },
+              ],
+            },
+          }),
+          { status: 502, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+    });
+
+    const user = userEvent.setup();
+    renderApp("/workflow", { previewMode: false });
 
     await user.click(await screen.findByRole("button", { name: /schedule across apps/i }));
 

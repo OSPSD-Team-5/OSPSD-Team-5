@@ -5,7 +5,6 @@ import type {
   DisconnectResult,
   DraftPlan,
   ProviderId,
-  ProviderRevocationResult,
   PublishOutcome,
   ScheduledIssueRequest,
   ScheduledIssueResponse,
@@ -152,83 +151,83 @@ async function fetchJson(url: string, init?: RequestInit): Promise<unknown> {
   }
 }
 
+const DISCONNECTED_CONNECTIONS: SessionState["connections"] = [
+  { provider: "calendar", status: "disconnected", accountLabel: null, targetLabel: null },
+  { provider: "trello", status: "disconnected", accountLabel: null, targetLabel: null },
+  { provider: "dropbox", status: "disconnected", accountLabel: null, targetLabel: null },
+];
+
 export async function fetchSession(): Promise<SessionState> {
-  const raw = await fetchJson("/api/auth/session");
-  if (!isRecord(raw)) {
-    throw new KickoffApiError(mapApiError({ code: "unknown" }));
-  }
-
-  const nextToken = typeof raw.csrf_token === "string" ? raw.csrf_token : null;
-  setCsrfToken(nextToken);
-
-  const connections: SessionState["connections"] = [];
-  if (Array.isArray(raw.connections)) {
-    for (const item of raw.connections) {
-      if (!isRecord(item)) continue;
-      const provider = parseProvider(item.provider);
-      const status = item.status;
-      if (
-        provider &&
-        (status === "disconnected" || status === "connected" || status === "reconnect_required")
-      ) {
-        connections.push({
-          provider,
-          status,
-          accountLabel: typeof item.account_label === "string" ? item.account_label : null,
-          targetLabel: typeof item.target_label === "string" ? item.target_label : null,
-        });
-      }
+  try {
+    const { data, response } = await rawClient.GET("/api/auth/session");
+    if (response.status === 401) {
+      setCsrfToken(null);
+      return {
+        authenticated: false,
+        user: null,
+        csrfToken: null,
+        connections: DISCONNECTED_CONNECTIONS,
+      };
     }
+    if (!response.ok || !data) {
+      throw new KickoffApiError(mapApiError({ httpStatus: response.status }));
+    }
+
+    setCsrfToken(data.csrf_token);
+
+    return {
+      authenticated: true,
+      user: {
+        id: data.user.id,
+        displayName: "Signed in",
+        email: "",
+      },
+      csrfToken: data.csrf_token,
+      connections: data.connections.map((item) => ({
+        provider: item.provider,
+        status: item.status,
+        accountLabel: item.account_label,
+        targetLabel: item.target_label,
+      })),
+    };
+  } catch (err) {
+    if (err instanceof KickoffApiError) throw err;
+    throw new KickoffApiError(mapApiError({ code: "network_error" }));
   }
-
-  const rawUser = isRecord(raw.user) ? raw.user : null;
-  const fallbackLabel =
-    connections.find((entry) => entry.accountLabel)?.accountLabel ?? "Signed-in student";
-  const user =
-    rawUser && typeof rawUser.id === "string"
-      ? {
-          id: rawUser.id,
-          displayName:
-            typeof rawUser.display_name === "string" && rawUser.display_name.trim()
-              ? rawUser.display_name
-              : fallbackLabel,
-          email: typeof rawUser.email === "string" ? rawUser.email : "",
-        }
-      : null;
-
-  return {
-    authenticated: typeof raw.authenticated === "boolean" ? raw.authenticated : Boolean(user),
-    user,
-    csrfToken: nextToken,
-    connections,
-  };
 }
 
 export async function logoutSession(allDevices: boolean): Promise<void> {
-  const endpoint = allDevices ? "/api/auth/logout-all" : "/api/auth/logout";
-  await fetchJson(endpoint, {
-    method: "POST",
-    headers: buildWriteHeaders(),
-  });
-  setCsrfToken(null);
-}
-
-function parseRevocation(value: unknown): ProviderRevocationResult {
-  if (value === "revoked" || value === "unconfirmed" || value === "not_connected") {
-    return value;
+  try {
+    const { response } = allDevices
+      ? await rawClient.POST("/api/auth/logout-all", { headers: buildWriteHeaders() })
+      : await rawClient.POST("/api/auth/logout", { headers: buildWriteHeaders() });
+    if (!response.ok) {
+      throw new KickoffApiError(mapApiError({ httpStatus: response.status }));
+    }
+    setCsrfToken(null);
+  } catch (err) {
+    if (err instanceof KickoffApiError) throw err;
+    throw new KickoffApiError(mapApiError({ code: "network_error" }));
   }
-  return "unconfirmed";
 }
 
 export async function disconnectProvider(provider: ProviderId): Promise<DisconnectResult> {
-  const raw = await fetchJson(`/api/connections/${provider}`, {
-    method: "DELETE",
-    headers: buildWriteHeaders(),
-  });
-  return {
-    status: "disconnected",
-    providerRevocation: isRecord(raw) ? parseRevocation(raw.provider_revocation) : "unconfirmed",
-  };
+  try {
+    const { data, response } = await rawClient.DELETE("/api/connections/{provider}", {
+      params: { path: { provider } },
+      headers: buildWriteHeaders(),
+    });
+    if (!response.ok || !data) {
+      throw new KickoffApiError(mapApiError({ httpStatus: response.status }));
+    }
+    return {
+      status: data.status,
+      providerRevocation: data.provider_revocation,
+    };
+  } catch (err) {
+    if (err instanceof KickoffApiError) throw err;
+    throw new KickoffApiError(mapApiError({ code: "network_error" }));
+  }
 }
 
 export async function draftPlanFromHandout(input: {

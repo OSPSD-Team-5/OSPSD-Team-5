@@ -12,7 +12,7 @@ import { mapApiError, type MappedUiError } from "@/lib/errors";
 import { combineIsoUtc, formatDuration, splitIsoUtc } from "@/lib/utils";
 
 export function WorkflowScreen() {
-  const { session } = useAppContext();
+  const { previewMode, session } = useAppContext();
 
   const [title, setTitle] = useState("Kickoff team check-in");
   const [date, setDate] = useState("2026-12-01");
@@ -42,13 +42,27 @@ export function WorkflowScreen() {
     setResult(null);
     setSubmitting(true);
     try {
-      const created = await runScheduledIssueWorkflow({
-        title: title.trim(),
-        start: startIso,
-        end: endIso,
-      });
+      const cleanTitle = title.trim();
+      const created: ScheduledIssueResponse = previewMode
+        ? {
+            issue: { id: "6749a0000000000000000001", title: cleanTitle },
+            event: { id: "evt_preview_01", title: cleanTitle, start: startIso, end: endIso },
+            summary: {
+              id: `/Apps/Kickoff/scheduled-issue-preview.md`,
+              markdown: `# ${cleanTitle}\n\n- Scheduled: ${startIso} to ${endIso}\n- Saved in demo workspace (no provider writes sent).`,
+            },
+          }
+        : await runScheduledIssueWorkflow({
+            title: cleanTitle,
+            start: startIso,
+            end: endIso,
+          });
       setResult(created);
-      toast.success("Scheduled across Trello, Google Calendar, and Dropbox.");
+      toast.success(
+        previewMode
+          ? "Previewed scheduled item locally (demo workspace)."
+          : "Scheduled across Trello, Google Calendar, and Dropbox.",
+      );
     } catch (err) {
       if (err instanceof KickoffApiError) {
         setError(err.uiError);

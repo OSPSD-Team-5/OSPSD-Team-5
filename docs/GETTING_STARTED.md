@@ -20,22 +20,24 @@ uv run uvicorn app.main:app --reload --port 8000
 
 Configure your local test credentials (`.env.trello`, `token.json`, `DROPBOX_*`, `STORAGE_ROOT_PATH`, `PYTHON_DOTENV_DISABLED=1`) as documented in [README.md](../README.md) and [DESIGN.md](../DESIGN.md) when running against live providers.
 
-### Start the Web App
+### Start or Build the Web App
 
 ```sh
-cd web
-pnpm install --frozen-lockfile
-pnpm dev
+pnpm --dir web install --frozen-lockfile
+pnpm --dir web run dev
+```
+
+For production / Firebase Hosting static output (`web/dist`, requiring SPA fallback to `index.html` for non-`/api/*`, non-`/agent/*` routes):
+
+```sh
+pnpm --dir web install --frozen-lockfile && pnpm --dir web run build
 ```
 
 Open `http://localhost:5173`. In development, Vite proxies `/api/*`, `/agent/*`, and `/workflows/*` to local backend services so the browser, API, and Agent stay on one origin (same-site cookies and CSRF work without cross-origin workarounds).
 
-## 2. Quick Schedule (Level 2 Fixed Workflow)
+## 2. Quick Schedule (M1 Fixed Workflow — Local Only)
 
-1. Open **Quick schedule** (`/workflow`) in the left sidebar.
-2. Enter a task title, date, start time, and end time.
-3. Click **Schedule across apps**.
-4. Kickoff calls `POST /workflows/scheduled-issues` through the generated OpenAPI client and shows confirmed Trello, Calendar, and Dropbox record IDs (plus one-click copy) or, on failure, the failed step and any `leftovers` to verify before retrying.
+In `CALENDAR_MODE=kickoff`, the legacy M1 shared-account endpoint (`POST /workflows/scheduled-issues`) is disabled, so **Quick schedule** is hidden from the primary M2 navigation. When running locally against the M1 endpoint (or in Demo workspace), visit `/workflow` directly to test the generated OpenAPI workflow client.
 
 ## 3. Turn a Handout into a Team Plan (Scenario 1)
 

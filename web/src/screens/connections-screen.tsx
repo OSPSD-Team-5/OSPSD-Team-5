@@ -1,4 +1,4 @@
-import { LogOut, RefreshCw, ShieldCheck } from "lucide-react";
+import { LogOut, RefreshCw, ShieldCheck, UserCheck } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -222,15 +222,20 @@ export function ConnectionsScreen() {
                 <>
                   <div className="flex items-center gap-3">
                     <span className="bg-foreground text-surface flex size-9 items-center justify-center rounded-full text-xs font-semibold">
-                      {getInitials(session.user.displayName)}
+                      {session.user.email ? (
+                        getInitials(session.user.displayName)
+                      ) : (
+                        <UserCheck className="size-4" />
+                      )}
                     </span>
                     <div>
                       <p className="text-foreground text-sm font-semibold">
-                        {session.user.displayName}
+                        {session.user.email ? session.user.displayName : "Signed in with Google"}
                       </p>
                       <p className="text-muted-foreground text-xs">
-                        {session.user.email || `Account ${session.user.id.slice(0, 8)}`} · Signed in
-                        with Google
+                        {session.user.email
+                          ? `${session.user.email} · Signed in with Google`
+                          : `Kickoff account ${session.user.id.slice(0, 8)}`}
                       </p>
                     </div>
                   </div>

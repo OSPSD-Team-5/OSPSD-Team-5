@@ -85,7 +85,7 @@ describe("computePlanRevision", () => {
 });
 
 describe("Track 3 session and disconnect parsing", () => {
-  it("accepts minimal openid-only user payloads and parses provider_revocation", async () => {
+  it("uses a neutral sign-in label for openid-only users and parses provider_revocation", async () => {
     vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(
         new Response(
@@ -94,9 +94,9 @@ describe("Track 3 session and disconnect parsing", () => {
             csrf_token: "csrf-live-token",
             connections: [
               {
-                provider: "calendar",
+                provider: "dropbox",
                 status: "connected",
-                account_label: "student@nyu.edu",
+                account_label: "dropbox-only@example.com",
                 target_label: null,
               },
             ],
@@ -114,9 +114,25 @@ describe("Track 3 session and disconnect parsing", () => {
     const session = await fetchSession();
     expect(session.authenticated).toBe(true);
     expect(session.user?.id).toBe("usr-uuid-1234");
-    expect(session.user?.displayName).toBe("student@nyu.edu");
+    expect(session.user?.displayName).toBe("Signed in");
+    expect(session.user?.email).toBe("");
+    expect(session.connections[0]?.accountLabel).toBe("dropbox-only@example.com");
 
-    const disconnected = await disconnectProvider("calendar");
+    const disconnected = await disconnectProvider("dropbox");
     expect(disconnected.providerRevocation).toBe("unconfirmed");
+  });
+
+  it("treats 401 from /api/auth/session as cleanly signed out without throwing", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ detail: "Sign in required." }), {
+        status: 401,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    const session = await fetchSession();
+    expect(session.authenticated).toBe(false);
+    expect(session.user).toBeNull();
+    expect(session.csrfToken).toBeNull();
   });
 });

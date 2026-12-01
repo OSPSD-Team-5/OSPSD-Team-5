@@ -1,5 +1,5 @@
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
-import { CalendarCheck2, Clock, FileText, Plug, Zap } from "lucide-react";
+import { CalendarCheck2, Clock, FileText, Plug, UserCheck } from "lucide-react";
 import { Toaster } from "sonner";
 
 import { useAppContext } from "@/components/app-context";
@@ -8,7 +8,6 @@ import { cn, getInitials } from "@/lib/utils";
 const NAV_ITEMS = [
   { to: "/", label: "Plan desk", shortLabel: "Plan", icon: FileText },
   { to: "/whats-left", label: "Upcoming", shortLabel: "Upcoming", icon: Clock },
-  { to: "/workflow", label: "Quick schedule", shortLabel: "Quick", icon: Zap },
   { to: "/connections", label: "Connected apps", shortLabel: "Apps", icon: Plug },
 ] as const;
 
@@ -143,14 +142,18 @@ export function AppShell() {
             {session.authenticated && session.user ? (
               <>
                 <span className="bg-foreground text-surface flex size-6.5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold">
-                  {getInitials(session.user.displayName)}
+                  {session.user.email ? (
+                    getInitials(session.user.displayName)
+                  ) : (
+                    <UserCheck className="size-3.5" />
+                  )}
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="text-foreground truncate text-xs font-medium">
                     {session.user.displayName}
                   </p>
                   <p className="text-muted-foreground truncate text-[11px]">
-                    {session.user.email || `${connectedCount}/3 apps ready`}
+                    {session.user.email || `Kickoff session · ${connectedCount}/3 apps`}
                   </p>
                 </div>
               </>
