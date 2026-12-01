@@ -99,7 +99,16 @@ async def require_hosted_access(
         (kickoff and path.startswith("/api/"))
         or path in AUTH_PATHS
         or path == "/api/runs"
-        or path.startswith(("/api/connections/", "/api/internal/runs/"))
+        or path == "/api/plans"
+        or path.startswith(
+            (
+                "/api/connections/",
+                "/api/internal/runs/",
+                "/api/plans/",
+                "/api/destinations/",
+                "/api/workflows/",
+            )
+        )
     ):
         try:
             response = await call_next(request)

@@ -141,19 +141,26 @@ def _create_storage(
         max_retries_on_rate_limit=0,
     )
     try:
-        storage: DocumentStorage
-        if settings.implementation == "team1_dropbox":
-            from team1_dropbox import Team1DropboxStorage
-
-            storage = Team1DropboxStorage(client=sdk)
-        else:
-            from dropbox_client_impl import DropboxClient, DropboxDocumentStorage
-
-            storage = DropboxDocumentStorage(client=DropboxClient(dbx=sdk))
+        return storage_for_client(sdk, settings.implementation), sdk
     except Exception:
         sdk.close()
         raise
-    return storage, sdk
+
+
+def storage_for_client(sdk: object, implementation: str) -> DocumentStorage:
+    """Wrap an already-authorized Dropbox SDK client in the selected package."""
+    storage: DocumentStorage
+    if implementation == "team1_dropbox":
+        from team1_dropbox import Team1DropboxStorage
+
+        storage = Team1DropboxStorage(client=sdk)
+    elif implementation == "team3_dropbox":
+        from dropbox_client_impl import DropboxClient, DropboxDocumentStorage
+
+        storage = DropboxDocumentStorage(client=DropboxClient(dbx=sdk))
+    else:
+        raise _configuration_error()
+    return storage
 
 
 @contextmanager
@@ -182,6 +189,12 @@ def package_summary_store() -> Iterator[DocumentSummaryStore]:
 def summary_store_for(
     settings: PackageStorageSettings, storage: DocumentStorage
 ) -> DocumentSummaryStore:
-    if settings.implementation == "team3_dropbox":
-        return _PackageSummaryStore(storage, settings.root_path)
-    return _Team1SummaryStore(storage, settings.root_path)
+    return summary_store_with(storage, settings.implementation, settings.root_path)
+
+
+def summary_store_with(
+    storage: DocumentStorage, implementation: str, root_path: str
+) -> DocumentSummaryStore:
+    if implementation == "team3_dropbox":
+        return _PackageSummaryStore(storage, root_path)
+    return _Team1SummaryStore(storage, root_path)
