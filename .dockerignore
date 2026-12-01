@@ -2,6 +2,8 @@
 !Dockerfile
 !pyproject.toml
 !uv.lock
+!agent/
+!agent/*.py
 !app/
 !app/*.py
 !packages/
