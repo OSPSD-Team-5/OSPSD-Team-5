@@ -30,6 +30,7 @@ from app.errors import (
     service_error_handler,
 )
 from app.google_auth import hosted
+from app.kickoff_agent_progress import router as agent_progress_router
 from app.kickoff_auth import router as kickoff_auth_router
 from app.kickoff_connections import router as connections_router
 from app.kickoff_run_access import router as run_access_router
@@ -237,3 +238,4 @@ app.include_router(kickoff_auth_router)
 
 app.include_router(connections_router)
 app.include_router(run_access_router)
+app.include_router(agent_progress_router)
