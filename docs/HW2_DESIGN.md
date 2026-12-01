@@ -2,14 +2,14 @@
 
 | Item | Value |
 | --- | --- |
-| Status | Implemented through Level 4; design reviews confirmed by the team; release publication and submission access checks pending |
+| Release | [v0.1.0-beta.6][hw2-release], published November 11, 2026 |
 | Author | Juno Lee, with team input, Niriti Pahadi's review revisions, Kristie Lee's Level 2 updates, Jim Lo's Level 3 work, and Ka Pui Cheung's Level 4 work |
 | Team / vertical | Team 5 / Calendar |
 | Team members | Juno Lee, Jim Lo, Kristie Lee, Ka Pui Cheung, Niriti Pahadi |
-| Last updated | November 11, 2026 |
+| Last updated | November 28, 2026 |
 | Complete-design reviewer | Niriti Pahadi; [review revisions #42][design-review]; review completion confirmed by the team through Juno on November 11 |
 | Contract-facing reviewer | Completion of the required outside-team review confirmed by the team through Juno on November 11; individual reviewer and review URL are not recorded here |
-| Shared agreement | [Joint decision memo][memo], version 4, October 28, 2026; staff access needs verification |
+| Shared agreement | [Joint decision memo][memo], version 4, October 28, 2026 |
 | Shared contract revision | [calendar-contract v0.1.0-rc.1][shared-tag], commit `1c1cad7a0732ddb242a05400d8833d94e4422424`; installed distribution version `0.1.0` |
 | Python / HTTP contracts | [Python interface][python-contract] and [HTTP contract][http-contract] at the shared revision above |
 | Implementation work | [Design #40][design-pr], [local PUT #41][put-pr], [package adoption #43][adoption-pr], [conformance #44][conformance-pr], [deployment #46][deployment-pr], [pipeline #48][pipeline-pr], [observability #49][observability-pr], [SLOs #50][slo-pr] |
@@ -28,17 +28,8 @@ PUT was selected as the early Milestone 2 integration operation because it
 exercises replacement requests, the provider boundary, translation, and errors.
 Milestone 3 adds reproducible Cloud Run infrastructure, automated deployment and
 recovery, request observability, and reliability objectives with tested alerts.
-The four levels are integrated into `hw2/milestone-3` through merge commit
-`191b006c1bed59796f36321eb6f905d4768ba85d`. Release publication and final
-submission checks remain separate from implementation and deployment evidence.
-
-The current integration branch already contains local PUT and its live evidence
-from #41. Jim's #43 merged shared-package adoption into `hw2/milestone-2`
-on November 4 at commit `b088ad9c182f4de823f728038a724fdb6b88675e`.
-Ka Pui's #44 merged shared conformance wiring into `hw2/milestone-2` on
-November 4 at commit `671b63a913a7275e4cce29f04a283a30077db0cd`.
-Observed runs still apply to their recorded commits; both changes are integrated
-into `hw2/milestone-2`, while the combined PR to `main` remains separate.
+The [operator guide](OPERATOR.md) is the entry point for live checks and
+incident response.
 
 Listing, all-day support, extra editable fields, data migration, and runtime
 provider switching are excluded from this redesign. Calendar metadata and PATCH
@@ -47,9 +38,8 @@ mirror is introduced; Google Calendar owns persistent event state.
 
 ## Architecture and request flow
 
-This section describes the implementation merged through
-[adoption #43][adoption-pr] into `hw2/milestone-2`. The shared package supplies `Event`, `CreateEvent`,
-`ReplaceEvent`, `CalendarService`, `CalendarError`, `ErrorCode`, and validation.
+The shared package supplies `Event`, `CreateEvent`, `ReplaceEvent`,
+`CalendarService`, `CalendarError`, `ErrorCode`, and validation.
 Team 5 retains FastAPI, dependency injection, OAuth, Google SDK calls, HTTP
 translation, and logging. The package remains provider-independent.
 
@@ -114,13 +104,8 @@ not establish whether Google changed the event.
 ## API, data model, and compatibility
 
 The linked memo and versioned Python/HTTP contracts define the shared agreement.
-This section records Team 5's migration choices rather than duplicating that
-agreement. This revision corrects the inherited `v0.1.0` source pin to the
-published `v0.1.0-rc.1` tag, updates lock metadata and current references, and
-keeps the shared commit unchanged. The correction was integrated through #40;
-historical output retains its original labels with the clarification below.
-Both names have referred to commit `1c1cad7`; the current published tag is the
-reproducible reference. The distribution's internal version remains `0.1.0`.
+Team 5 pins the published `v0.1.0-rc.1` tag at shared commit `1c1cad7`. The
+package distribution reports version `0.1.0`.
 
 | Operation | Success | Adoption behavior |
 | --- | --- | --- |
@@ -295,13 +280,8 @@ making Cloud Run restart the process. Check the OAuth consent status before the
 deployment. External apps in Testing can issue refresh tokens that expire after
 seven days.
 
-See [the deployment runbook](DEPLOYMENT.md) for bootstrap, plan/apply,
-verification, and teardown. Kristie independently reproduced a disposable
-deployment at `244148d`, verified the real Google workflow and a no-change plan,
-and destroyed all seven verification resources without affecting demo. Her
-[PR #46 review](https://github.com/juno-junhyuk-lee/OSPSD-Team-5/pull/46)
-records the walkthrough; its reported conformance/additional checks were 16
-passed and 14 skipped, not complete deployed conformance coverage.
+See the [deployment runbook](DEPLOYMENT.md) for setup and its
+[independent provisioning record](DEPLOYMENT.md#independent-provisioning-record).
 
 ### Level 2: release pipeline and recovery
 
@@ -317,23 +297,10 @@ artifact is published. Manual recovery validates a successful trusted artifact,
 restores its original Terraform configuration, image, and secret versions without
 rebuilding, and repeats the same checks. It does not undo Calendar writes.
 
-See [the deployment runbook](DEPLOYMENT.md#level-2-automated-deployment-and-recovery)
-for setup and recovery. **Verify deployment, failure detection, and recovery are
-verified**, including real Google smoke, cleanup, and a no-change Terraform plan.
-The merged PR #48 revision `ed6ab9e` subsequently passed the
-[demo Deploy run, attempt 2](https://github.com/juno-junhyuk-lee/OSPSD-Team-5/actions/runs/42409430131/attempts/2),
-including ready revision/traffic, real Google smoke, cleanup and verified-release
-artifact publication. The later [Level 3 merge deployment][level3-deploy] at
-`8ad2e64958fe05e17b8712dacd49a87e2a06bde7` also passed controlled conformance,
-ready revision/traffic checks, real Google smoke/cleanup, and verified-release
-artifact publication. Results belong to those commits, not every later head.
-
-After #50 merged, [Deploy run 43100667215][final-deploy] successfully deployed
-`191b006c1bed59796f36321eb6f905d4768ba85d` on November 11. Application checks,
-controlled shared conformance, all three infrastructure checks, deployed Google
-smoke/cleanup, and verified-release publication passed. This confirms the
-merged Level 4 integration revision; a later documentation or release commit
-needs its own matching CI and deployment record before submission.
+The [faulty-release exercise](DEPLOYMENT.md#faulty-release-exercise-record)
+documents the successful deployment, smoke failure after rollout, and
+recovery. The [deployment runbook](DEPLOYMENT.md#level-2-automated-deployment-and-recovery)
+describes how to repeat the exercise.
 
 ### Level 3: request observability
 
@@ -376,12 +343,8 @@ See [the observability guide](OBSERVABILITY.md) for setup, interpretation,
 export limits, independent verification, and the handoff to Level 4. Deployed
 evidence is separate from controlled SDK tests.
 The [walkthrough and Level 4 handoff](OBSERVABILITY_HANDOFF.md) records
-Ka Pui’s completed independent interpretation and approval in PR #49, with
-optional documentation clarifications. The reviewed Level 3 merge was deployed
-by [run 42535452049][level3-deploy]. Historical success, invalid-input, and
-provider-failure traces still identify their original verify revisions, not the
-later merge. The handoff defines the metric names/units and query boundaries
-used by Level 4.
+Ka Pui's independent interpretation and defines the metric names, units, and
+query boundaries used by Level 4.
 
 ### Level 4: reliability objectives and actionable alerts
 
@@ -487,67 +450,25 @@ into demo. HTTP validation extensions check unknown, missing, and legacy fields
 plus malformed/empty JSON. See [deployed conformance evidence](DEPLOYED_CONFORMANCE_VERIFICATION.md)
 for the tested server revision, source fingerprint, reproduction, and cleanup.
 
-### Observed evidence and limits
+### Verification evidence
 
-- [Local PUT evidence][put-evidence] from #41 uses HW1 field names and establishes
-  local PUT before adoption; it is not shared-package evidence.
-- [Adoption evidence][adoption-evidence] records Jim's November 4 real Google
-  workflow at clean service commit `327e8bc`, using shared commit `1c1cad7`.
-  POST/GET/PUT/GET, independent Google checks, description preservation, and
-  DELETE/404 checks passed. Requests use TestClient in-process HTTP through
-  normal dependencies; the run does not establish a Uvicorn listener, restart,
-  or deployment. Its original tag label requires clarification to the currently
-  published `v0.1.0-rc.1` without rewriting historical observations.
-- [Conformance evidence][conformance-evidence] records Ka Pui's November 4 run
-  at adoption base `aa11f9c` plus the conformance test content committed in #44:
-  24 passed, exit 0, followed by a Google search reporting no remaining test
-  events. It identifies controlled failure cases separately from real Google.
-- Independent review of `aa11f9c` passed 433 offline tests; review of #44 at
-  `86fd81e` passed 457 with 24 live tests skipped, plus lint, formatting, and
-  strict typing. These counts belong to those revisions, not every later head.
-  Adoption head `6d1611f` also has [passing CI][adoption-ci] and was merged via
-  #43 at `b088ad9`. The earlier live run remains tied to `327e8bc`; it is not
-  relabeled as a new run at the merge commit.
+| Check | Record |
+| --- | --- |
+| PUT before shared-contract adoption | [Local PUT evidence][put-evidence] used the HW1 request shape. |
+| Shared contract and real Google persistence | [Adoption evidence][adoption-evidence] and [shared conformance][conformance-evidence] identify the actual provider checks and controlled failure cases. |
+| Deployed HTTP and cleanup | [Deployed conformance](DEPLOYED_CONFORMANCE_VERIFICATION.md) records the server revision, results, and cleanup for the [Level 4 deployment][final-deploy]. |
+| Provisioning and rollback | [Deployment records](DEPLOYMENT.md#independent-provisioning-record) cover independent provisioning, post-deploy fault detection, and recovery. |
+| Observability and alert delivery | [Observability verification](OBSERVABILITY_VERIFICATION.md) and [SLO verification](SLO.md#verification) record the deployed checks and independent review. |
 
-The local policy revision passed 475 offline tests, Ruff lint/format, strict
-mypy, verification-script typing, and whitespace checks on Python 3.14.2.
-These checks cover the ID/event-shape guards; no new live Google run was made.
-Record the committed revision and matching CI before treating this as final
-submission evidence.
+## Ownership
 
-Before final integration, repeat the README checks at the selected commit:
-
-```sh
-uv sync --frozen
-uv run ruff check .
-uv run ruff format --check .
-uv run mypy
-uv run mypy scripts/verify_put_live.py
-uv run pytest -v
-git diff --check
-```
-
-Match CI and recorded evidence to the submitted revisions. Initial installation
-needs network access; fast controlled tests require neither network nor Google
-credentials. Historical HW1 results cannot substitute for HW2 checks.
-
-## Ownership, coordination, and checkpoints
-
-| Owner | Output | Dependency and checkpoint |
-| --- | --- | --- |
-| Juno Lee | This design and initial shared-interface contribution | Consolidate #42 into #40, resolve feedback, obtain reviews before November 4 submission |
-| Niriti Pahadi | Complete-design review and verification support | Review the consolidated revision and record concerns/outcomes; help reproduce adoption as needed |
-| Kristie Lee | Shared-contract and contract-facing coordination | Record accepted revision, cross-team review, and release references before submission |
-| Jim Lo | #43 adoption merged; migration, models/errors, examples | Review #40's tag-reference correction and unchanged shared commit before integration |
-| Ka Pui Cheung | #41 PUT and #44 conformance merged; real verification recorded | Juno's local cleanup overrides and deployed HTTP checks resolve the inherited concerns; repeat final tag verification after publication inputs are selected |
-| Juno Lee | Level 1 Cloud Run runtime, Terraform, billing, and teardown | Independent provisioning, no-change plan, and teardown recorded in #46; maintain billing and grading availability |
-| Kristie Lee | Level 2 CI, deployment, and recovery | Verify failure/recovery exercise completed; merged Level 4 revision deployment and Google smoke/cleanup passed in run 43100667215 |
-| Jim Lo | Level 3 metrics, logs, traces, and dashboard | Independent walkthrough in #49; reviewed merge deployment at `8ad2e64` passed |
-| Ka Pui Cheung | Level 4 SLIs/SLOs, error-budget policy, and alerts | #50 merged; verify alert delivery/resolution and demo notification setup recorded in `docs/SLO.md` |
-
-Milestone 3 uses `hw2/milestone-3`. Level 2 work on
-`hw2/milestone-3-level-2` targets that branch; the combined milestone PR targets
-`main` after review and verification.
+| Owner | Responsibility |
+| --- | --- |
+| Juno Lee | Service design, Cloud Run runtime, Terraform, billing, and teardown |
+| Niriti Pahadi | Complete-design review and verification support |
+| Kristie Lee | Cross-team contract coordination, deployment pipeline, and recovery |
+| Jim Lo | Shared-package adoption and request observability |
+| Ka Pui Cheung | PUT, shared conformance, SLOs, and alerting |
 
 If a common contract change is incompatible, Kristie coordinates Teams 2, 5,
 and 7 and their consumers before publication. Explain changed requests/outcomes,
@@ -578,56 +499,8 @@ and final revision/evidence links. This document now incorporates the known code
 and evidence for those items. Kristie's coordination feedback is separate from
 the outside-team review confirmed by the team above.
 
-## Submission and change record
-
-Before submission, record the final reviewed design commit, package tag and
-commit, integrated service revision, matching CI, implementation PRs, provider
-evidence, reviewer outcomes, and owned remaining-work issues. Verify staff can
-access every artifact and submit the team/vertical/member details required by
-the assignment. A reviewed plan and a successful provider run are separate
-requirements.
-
-- November 2: initial design proposal against the inspected HW1 baseline.
-- November 3: added shared links, claimed owners, interface proposal, validation
-  boundaries, and conformance strategy; resolved stale rule 14 approval note.
-- November 3: Niriti's #42 recorded local PUT/#41 evidence and began the complete
-  design review; those revisions are incorporated in this document.
-- November 4: consolidated #42 into #40's document, linked the released contract,
-  described #43/#44 implementation choices and observed evidence, and replaced
-  stale progress notes with current review dependencies. Adoption merged via
-  #43 at `b088ad9`; #44 subsequently merged at `671b63a`. Final reviews and
-  hosting decisions remain pending. The source-pin correction is supplied in the subsequent revision below.
-- November 4: Juno took deployment-proposal ownership. Added local pre-write
-  shape guards and controlled policy checks; preserved the shared interface and
-  existing GET/ID behavior. Runtime policy changes still require teammate review.
-- November 4: proposed a Render/Docker/Blueprint deployment with token
-  persistence, access controls, health checks, rollout/rollback, estimated budget,
-  and teardown; team approval and actual provisioning remain pending. Corrected
-  the shared source tag to `v0.1.0-rc.1` without changing its locked commit and
-  clarified historical verification labels.
-- November 4: recorded #44 as merged at `671b63a`, removed stale retargeting
-  instructions, and retained historical test/live-run revisions. Integration
-  does not establish that the inherited cleanup concerns are resolved.
-- November 5: selected Cloud Run and Terraform for Level 1. Added the container,
-  hosted runtime, infrastructure configuration, and deployment runbook. Live
-  provisioning and independent verification remain separate evidence.
-- November 6: added Level 2 CI, OIDC bootstrap, immutable deployment, smoke
-  gating, and manual recovery. Local checks passed.
-- November 7: verified pipeline deployment, controlled failure detection, and
-  recovery in verify, including real Google smoke/cleanup and a no-change plan.
-- November 8: #49 merged and its `8ad2e64` deployment passed controlled
-  conformance and the real Google workflow/cleanup. Historical Level 3 request
-  evidence and independent interpretation retain their original revision scope.
-- November 11: #50 merged at `191b006`; added Level 4 design, alert verification,
-  demo notification setup, measurement limits, and current deployment evidence.
-  Deploy run 43100667215 passed merged-revision checks, Google smoke/cleanup,
-  and verified-release publication.
-  The team confirmed the complete-design and contract-facing reviews. Local
-  conformance fixture fixes and deployed HTTP checks address the inherited
-  cleanup and replacement-start concerns. Release publication and grader access
-  remain submission follow-ups.
-- Codex assisted with drafting, repository inspection, and review checks.
-  Students must understand, verify, and own their submitted work.
+Implementation and review history are linked in the header. Codex assisted
+with drafting, repository inspection, and verification checks.
 
 [memo]: https://docs.google.com/document/d/1bVv6tLLtfGKt75HH1OPBTuJ3d1kkMdkEgzz9ef3UcOI/edit
 [shared-tag]: https://github.com/Airbus-A330/OSPSD-Calendar/tree/v0.1.0-rc.1
@@ -642,10 +515,8 @@ requirements.
 [pipeline-pr]: https://github.com/juno-junhyuk-lee/OSPSD-Team-5/pull/48
 [observability-pr]: https://github.com/juno-junhyuk-lee/OSPSD-Team-5/pull/49
 [slo-pr]: https://github.com/juno-junhyuk-lee/OSPSD-Team-5/pull/50
-[level3-deploy]: https://github.com/juno-junhyuk-lee/OSPSD-Team-5/actions/runs/42535452049
+[hw2-release]: https://github.com/OSPSD-Team-5/OSPSD-Team-5/releases/tag/v0.1.0-beta.6
 [final-deploy]: https://github.com/juno-junhyuk-lee/OSPSD-Team-5/actions/runs/43100667215
 [put-evidence]: https://github.com/juno-junhyuk-lee/OSPSD-Team-5/blob/e52d656/docs/PUT_LIVE_VERIFICATION.md
 [adoption-evidence]: https://github.com/juno-junhyuk-lee/OSPSD-Team-5/blob/aa11f9ccbd75dd66fd280aa22a06186a29a47564/docs/SHARED_CONTRACT_VERIFICATION.md
 [conformance-evidence]: https://github.com/juno-junhyuk-lee/OSPSD-Team-5/blob/86fd81e250543610d7a51bbe7197a95236b5b08b/docs/SHARED_CONTRACT_VERIFICATION.md
-
-[adoption-ci]: https://github.com/juno-junhyuk-lee/OSPSD-Team-5/actions/runs/41897518692
