@@ -20,10 +20,12 @@ those routes over its authenticated backend connection.
 | Browser | `POST /api/plans/{plan_id}/approval` | session + CSRF | `PlanView`. Body `{revision, digest}` from the `PlanView` on screen |
 | Browser | `GET /api/destinations/trello/lists` | session | `TrelloLists`: `{id, label}` for open lists where the user can add cards |
 | Browser | `POST /api/workflows/scheduled-issues` | session + CSRF | Quick schedule. M1 body plus `trello_list_id` and `summary_folder`; M1 `ScheduledIssue` response |
+| Browser | `GET /api/progress/whats-left?cutoff_date=YYYY-MM-DD` | session | `WhatsLeft`. Optional `question` (echoed) and `timezone` (IANA, default `UTC`) |
 | Agent | `POST /api/internal/runs/{run_id}/plans` | `chat` run token | `201 PlanView`. Body `{plan}` |
 | Agent | `POST /api/internal/runs/{run_id}/plans/{plan_id}/revisions` | `chat` run token | `201 PlanView`. Body `{base_revision, plan}` |
 | Agent | `GET /api/internal/runs/{run_id}/plans/{plan_id}` | `progress` run token | `PlanView` |
 | Agent | `POST /api/internal/runs/{run_id}/plans/{plan_id}/publish` | `publish` run token | `PlanExecution`. Body `{revision}` |
+| Agent | `GET /api/internal/runs/{run_id}/progress/whats-left` | `progress` run token | `WhatsLeft`, same parameters as the browser route |
 
 The Agent obtains each run token from
 `POST /api/internal/runs/{run_id}/authorize/{operation}` as described in
@@ -112,6 +114,30 @@ compensation and `step`/`leftovers` errors. Before writing, it returns the
 `409`/`503` errors above. M1's `/workflows/scheduled-issues` is unchanged and
 remains disabled in Kickoff mode.
 
+## What's left before a date
+
+`GET /api/progress/whats-left` answers Scenario 2 from the user's published
+plans. It only reads.
+
+- **Trello tasks:** cards created by a published plan whose due date is on or
+  before `cutoff_date`, including overdue ones, and that are still open in their
+  approved list. A card moved to another list or archived counts as done.
+  Owner and due date come from the approved plan, because the issue-tracker
+  contract stores only a title.
+- **Calendar events:** events created by a published plan that start between
+  now and the end of `cutoff_date` in `timezone`, read with `list_upcoming` so
+  a rescheduled event shows its current time. Other events on the user's
+  calendar are left out.
+- Each item has `id`, `provider`, `title`, `due_at` (a date for tasks, an
+  RFC 3339 start for events), `owner`, `url` (Trello card link or null),
+  `plan_id` and `assignment_title`. Items are sorted by `due_at`.
+- `summary` is a short sentence such as "2 tasks and 1 event left before Dec 6."
+- If Trello or Calendar is disconnected or unavailable, it appears in
+  `missing_providers`, the summary asks the user to reconnect, and the other
+  provider's items are still returned.
+
+`cutoff_date` must be within a year. An unknown `timezone` returns `422`.
+
 ## Storage, deletion and limits
 
 Migration `006_kickoff_plans` adds `kickoff_plans`, `kickoff_plan_revisions` and
@@ -126,14 +152,15 @@ Known limits in this revision:
   it from the recorded items before changing it by hand.
 - Card owner and due date are only in the card title, until the issue-tracker
   contract has fields for them.
-- The "What's left before [date]?" read (`/api/progress/whats-left`) comes in the
-  next Track 2 change.
+- What's left only includes items created through Kickoff plans, and checks at
+  most 100 open cards per Trello list.
 
 ## Verification
 
-`uv run pytest -q tests/test_kickoff_plans.py tests/test_kickoff_quick_schedule.py`
+`uv run pytest -q tests/test_kickoff_plans.py tests/test_kickoff_quick_schedule.py tests/test_kickoff_progress.py`
 covers drafting, approval binding, edits that require re-approval, two users,
 reconnect before any write, a removed list, session end mid-publish, partial
 failure leftovers, duplicate publish, plans surviving logout, Trello list
-filtering, and per-user provider construction that ignores the shared `TRELLO_*`
-settings. Provider calls are simulated.
+filtering, per-user provider construction that ignores the shared `TRELLO_*`
+settings, and what's left (cutoff, closed cards, other users, a disconnected
+provider, the Agent route). Provider calls are simulated.

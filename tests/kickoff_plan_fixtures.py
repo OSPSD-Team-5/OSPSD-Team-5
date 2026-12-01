@@ -5,6 +5,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -18,8 +19,13 @@ from fastapi.testclient import TestClient
 from issue_tracker_contract import Issue
 from sqlalchemy import text
 
-from app import kickoff_publish, kickoff_quick_schedule, kickoff_run_access
-from app.kickoff_grants import seal
+from app import (
+    kickoff_progress,
+    kickoff_publish,
+    kickoff_quick_schedule,
+    kickoff_run_access,
+)
+from app.kickoff_grants import get_connection, seal
 from app.kickoff_providers import Grant, Provider
 from app.kickoff_sessions import SessionStore
 from app.summary_storage import StoredSummary, SummaryStorageError
@@ -95,8 +101,14 @@ class Providers:
     boards: list[dict[str, object]] = field(default_factory=list)
     boards_status: int = 200
     tokens: list[str] = field(default_factory=list)
+    # Cards removed from their list (done or archived) and created events.
+    closed: set[str] = field(default_factory=set)
+    calendar_events: dict[str, Event] = field(default_factory=dict)
+    read_error: Exception | None = None
 
     def issues(self, store: SessionStore, owner: str, list_id: str) -> object:
+        # Like the real builder, load the user's grant first.
+        get_connection(store, owner, Provider.TRELLO)
         providers = self
 
         class Issues:
@@ -108,6 +120,15 @@ class Providers:
             def delete_issue(self, issue_id: str) -> None:
                 providers.deleted.append(issue_id)
 
+            def list_issues(self, *, limit: int) -> list[Issue]:
+                if providers.read_error is not None:
+                    raise providers.read_error
+                return [
+                    Issue(id=f"card-{n}", title=title)
+                    for n, title in enumerate(providers.cards, 1)
+                    if f"card-{n}" not in providers.closed
+                ][:limit]
+
             def close(self) -> None:
                 pass
 
@@ -115,6 +136,7 @@ class Providers:
         return Issues()
 
     def calendar(self, store: SessionStore, owner: str) -> object:
+        get_connection(store, owner, Provider.CALENDAR)
         providers = self
 
         class Calendar:
@@ -122,12 +144,22 @@ class Providers:
                 if providers.event_error is not None:
                     raise providers.event_error
                 providers.events.append(request.title)
-                return Event(
+                created = Event(
                     id=f"event-{len(providers.events)}",
                     title=request.title,
                     start=request.start,
                     end=request.end,
                 )
+                providers.calendar_events[created.id] = created
+                return created
+
+            def list_upcoming(self, start: datetime, end: datetime) -> list[Event]:
+                return [
+                    event
+                    for event in providers.calendar_events.values()
+                    if start < datetime.fromisoformat(event.end)
+                    and datetime.fromisoformat(event.start) < end
+                ]
 
             def delete(self, event_id: str) -> None:
                 providers.deleted.append(event_id)
@@ -136,6 +168,7 @@ class Providers:
 
     @contextmanager
     def summary(self, store: SessionStore, owner: str, folder: str) -> Iterator[object]:
+        get_connection(store, owner, Provider.DROPBOX)
         providers = self
 
         class Summaries:
@@ -166,9 +199,10 @@ def providers(monkeypatch: pytest.MonkeyPatch) -> Providers:
     fake = Providers()
     monkeypatch.setenv("KICKOFF_GRANT_KEY", Fernet.generate_key().decode())
     monkeypatch.setenv("KICKOFF_TRELLO_CLIENT_ID", "trello-key")
-    for module in (kickoff_publish, kickoff_quick_schedule):
+    for module in (kickoff_publish, kickoff_quick_schedule, kickoff_progress):
         monkeypatch.setattr(module, "issue_provider", fake.issues)
         monkeypatch.setattr(module, "calendar_service", fake.calendar)
+    for module in (kickoff_publish, kickoff_quick_schedule):
         monkeypatch.setattr(module, "summary_store", fake.summary)
     monkeypatch.setattr(httpx, "get", fake.trello_boards)
     return fake

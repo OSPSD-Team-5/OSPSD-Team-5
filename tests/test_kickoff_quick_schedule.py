@@ -132,6 +132,7 @@ def test_track2_response_schemas() -> None:
         ("/api/plans/{plan_id}/approval", "post", "200", "PlanView"),
         ("/api/plans/{plan_id}/approval", "post", "409", "PlanErrorResponse"),
         ("/api/destinations/trello/lists", "get", "200", "TrelloLists"),
+        ("/api/progress/whats-left", "get", "200", "WhatsLeft"),
         (PATH, "post", "200", "ScheduledIssue"),
         (PATH, "post", "409", "PlanErrorResponse"),
         ("/api/internal/runs/{run_id}/plans", "post", "201", "PlanView"),

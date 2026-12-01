@@ -105,6 +105,7 @@ async def require_hosted_access(
                 "/api/connections/",
                 "/api/internal/runs/",
                 "/api/plans/",
+                "/api/progress/",
                 "/api/destinations/",
                 "/api/workflows/",
             )
