@@ -2,16 +2,18 @@
 
 Owner: Kristie (Track 5). Status: offline preparation, not deployed or accepted.
 
-As checked on November 29, #67 is merged; #66's auth design and #68's operator
-documentation have Ka Pui's approval but remain open. Approval of the design
-does not establish working session, Agent or UI code. The milestone-2 branch
-still lacks the real web build and M2 API/Agent entrypoints.
+As checked on December 1, #66 is merged; #69 auth and #70 UI are open.
+Jim confirmed the Firebase conditions in chat; Kristie reports Juno verbally
+confirmed bounded requests/progress. Their implementations still need hosted
+verification. [Pinned-source review and blockers](HW3_HOSTING_REVIEW.md) records
+the missing UI modules, path handoff and runtime/migration deployment requirements.
 
 ## Proposed provider and application requirements
 
 Use Firebase Hosting on the existing GCP project, with one canonical HTTPS
 `<project-id>.web.app` origin. This avoids a custom-domain prerequisite. This is
-a candidate, not a previously approved team decision. A Google HTTPS load
+a working choice accepted by Jim and verbally by Juno; hosted acceptance remains
+pending. A Google HTTPS load
 balancer remains an alternative if the following constraints do not fit.
 
 - Jim: Firebase forwards only the `__session` cookie to dynamic backends.
@@ -68,8 +70,9 @@ roll back database migrations or external provider writes.
 
 ## Operator steps after application handoff
 
-1. Get Jim/Juno's confirmations above and Ka Pui's build command. No secret
-   values are needed for this handoff. Do not register guessed OAuth callbacks.
+1. Check that the implementations match Jim/Juno's confirmations and repair the
+   clean UI build noted in the review. Align the final application routes.
+   No secret values are needed for this handoff. Do not register guessed callbacks.
 2. In Firebase Console, select/add Firebase to the **existing** Team 5 GCP
    project. Verify its actual project ID, access and linked billing with the
    team; Cloud Run integration requires billing. Do not create a separate
@@ -96,3 +99,23 @@ roll back database migrations or external provider writes.
 
 T5-05 is complete only after those hosted/browser checks. Current unit tests
 validate local preparation and refusal behavior, not Firebase's runtime routing.
+
+## Read-only routing probe after deployment
+
+Use the exact deployed UI build's `index.html`, not a new local rebuild:
+
+```powershell
+uv run --no-sync python -m scripts.verify_hosting_routes `
+  --origin https://ACTUAL_PROJECT.web.app --index-file web/dist/index.html `
+  --execute --output docs/evidence/HW3_HOSTING_ROUTES_ACTUAL_RUN.json
+$LASTEXITCODE
+```
+
+Substitute the real origin and a new output filename. The command sends only
+anonymous GETs, does not follow redirects or replay cookies, and saves no bodies
+or credential headers. It checks the UI/deep-link build hash, session 401, and
+API/Agent errors remaining JSON/private/no-store instead of falling into SPA
+HTML. A failure is a reason to inspect routing and middleware before retrying.
+There is no deployed target yet, so no live result is recorded in this commit.
+Passing this probe does not establish separate service identity, OAuth, sessions,
+CSRF, migrations or readiness. Complete the real browser checks above separately.

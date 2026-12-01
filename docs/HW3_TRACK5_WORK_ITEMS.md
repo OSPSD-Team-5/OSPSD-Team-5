@@ -53,6 +53,10 @@ R = safe launch, interruption and recovery of those scenarios.
 
 ## T5-05: Connect web hosting and browser routes
 
+December 1: [pinned PR integration review](HW3_HOSTING_REVIEW.md) and an anonymous
+routing probe are prepared. The clean UI source and application route contracts
+still block deployment; hosted/browser acceptance has not been performed.
+
 - Supports S1/S2; owner Kristie; depends on T5-01 and UI/agent route/build contracts.
 - Done: agreed public origin serves UI and routes API/agent interaction correctly;
   Jim's cookie/CSRF/callback behavior works in the real browser. Client assets
