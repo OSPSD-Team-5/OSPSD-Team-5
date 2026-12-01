@@ -79,6 +79,10 @@ The draft validator is available; actual M2 build/deploy/smoke is still pending.
 
 ## T5-08: Define capacity and build a repeatable workload
 
+Planning prepared: [capacity and workload proposal](HW3_CAPACITY_WORKLOAD.md).
+Targets remain proposed; authenticated harness wiring and measured trials are
+pending real service contracts. This work item is not complete yet.
+
 - Supports S1/S2/R; owner Kristie; depends on promised scope and stable API contracts.
 - Done: estimate task arrivals, calls/tokens, instance/pool concurrency and quota
   demand. Declare workload/targets and safe traffic ceilings. Harness includes
