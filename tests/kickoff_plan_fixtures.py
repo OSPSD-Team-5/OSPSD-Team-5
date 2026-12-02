@@ -53,11 +53,15 @@ class User:
 
 
 def connect(
-    store: SessionStore, owner: str, provider: Provider, status: str = "connected"
+    store: SessionStore,
+    owner: str,
+    provider: Provider,
+    status: str = "connected",
+    account: str = "",
 ) -> None:
     now = int(time.time())
     grant = Grant(
-        account_id=f"{owner}-{provider}",
+        account_id=account or f"{owner}-{provider}",
         account_label=f"{provider}@example.test",
         access=f"access-{owner}-{provider}",
         refresh="refresh",
@@ -71,7 +75,7 @@ def connect(
                 account_label,consent_expires_at,sealed_grant)
             VALUES (:owner,:provider,:status,:account,:label,:expiry,:grant)
             ON CONFLICT (user_id,provider) DO UPDATE SET status=excluded.status,
-                sealed_grant=excluded.sealed_grant
+                sealed_grant=excluded.sealed_grant, account_id=excluded.account_id
         """),
             {
                 "owner": owner,
@@ -100,6 +104,7 @@ class Providers:
     summary_error: SummaryStorageError | None = None
     boards: list[dict[str, object]] = field(default_factory=list)
     boards_status: int = 200
+    boards_body: str | None = None
     tokens: list[str] = field(default_factory=list)
     # Cards removed from their list (done or archived) and created events.
     closed: set[str] = field(default_factory=set)
@@ -184,9 +189,10 @@ class Providers:
         headers = kwargs["headers"]
         assert isinstance(headers, dict)
         self.tokens.append(headers["Authorization"])
+        body = json.dumps(self.boards) if self.boards_body is None else self.boards_body
         return httpx.Response(
             self.boards_status,
-            content=json.dumps(self.boards).encode(),
+            content=body.encode(),
             request=httpx.Request("GET", url),
         )
 

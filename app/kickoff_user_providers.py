@@ -66,9 +66,11 @@ def writable_trello_lists(store: SessionStore, owner: str) -> list[TrelloList]:
     except httpx.HTTPError:
         raise ProviderUnavailable from None
     if response.status_code == 401:
-        # Trello answers 401 only for a key/token it no longer accepts.
-        report_revoked(store, owner, Provider.TRELLO, access)
-        raise ReconnectRequired
+        if revoked_token(response):
+            report_revoked(store, owner, Provider.TRELLO, access)
+            raise ReconnectRequired
+        # Other 401s (e.g. an app key problem) keep the user's credential.
+        raise ProviderUnavailable
     if response.status_code != 200:
         raise ProviderUnavailable
     try:
@@ -94,6 +96,11 @@ def writable_trello_lists(store: SessionStore, owner: str) -> list[TrelloList]:
                     TrelloList(id=item["id"], label=f"{name} / {item['name']}")
                 )
     return found[:MAX_LISTS]
+
+
+def revoked_token(response: httpx.Response) -> bool:
+    """Trello's plain-text body for a revoked or expired user token."""
+    return response.text.strip().lower() == "invalid token"
 
 
 def _may_write(board: dict[str, object], member: str) -> bool:

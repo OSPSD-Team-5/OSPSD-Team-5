@@ -4,6 +4,8 @@ The Agent drafts and revises plans with a run token (operation ``chat``). The
 browser reviews, edits and approves the exact revision it shows, using its own
 session and CSRF token. A run token alone never approves a plan. Plans belong
 to the account, so a saved draft survives logout and a new run can reopen it.
+An approval belongs to the approving session: after logout the user approves
+again, and only runs started by that session may publish.
 """
 
 import hashlib
@@ -14,13 +16,14 @@ from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from calendar_contract import CreateEvent
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from issue_tracker_contract import IssueCreate
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import Connection, text
 
 from app.kickoff_auth import Store, active_session, check_csrf
+from app.kickoff_grants import get_connection
 from app.kickoff_providers import Provider, ProviderUnavailable, ReconnectRequired
 from app.kickoff_run_access import Operation, run_owner
 from app.kickoff_sessions import Session, SessionStore
@@ -108,7 +111,7 @@ class PlanTask(BaseModel):
     id: ItemId
     title: str = Field(min_length=1, max_length=200)
     owner: str = Field(default="", max_length=80)
-    due_date: date
+    due_date: date | None = None
 
 
 class PlanEvent(BaseModel):
@@ -133,10 +136,11 @@ class PlanEvent(BaseModel):
 
 
 def card_title(task: PlanTask) -> str:
-    due = f"{task.due_date.month}/{task.due_date.day}"
-    owner = " ".join(task.owner.split())
-    prefix = f"[Due {due} - {owner}]" if owner else f"[Due {due}]"
-    return f"{prefix} {' '.join(task.title.split())}"
+    parts = [f"Due {task.due_date.month}/{task.due_date.day}"] if task.due_date else []
+    if owner := " ".join(task.owner.split()):
+        parts.append(owner)
+    title = " ".join(task.title.split())
+    return f"[{' - '.join(parts)}] {title}" if parts else title
 
 
 class PlanDraft(BaseModel):
@@ -147,7 +151,8 @@ class PlanDraft(BaseModel):
     tasks: list[PlanTask] = Field(default_factory=list, max_length=MAX_ITEMS)
     events: list[PlanEvent] = Field(default_factory=list, max_length=MAX_ITEMS)
     trello_list_id: str | None = None
-    summary_folder: str
+    # None = not chosen yet; like trello_list_id, approval waits until it is set.
+    summary_folder: str | None = None
 
     @model_validator(mode="after")
     def consistent(self) -> "PlanDraft":
@@ -160,10 +165,13 @@ class PlanDraft(BaseModel):
             self.trello_list_id
         ):
             raise ValueError("trello_list_id must be a Trello list ID.")
-        try:
-            self.summary_folder = storage_path(self.summary_folder)
-        except Exception:
-            raise ValueError("summary_folder must be a Dropbox folder path.") from None
+        if self.summary_folder is not None:
+            try:
+                self.summary_folder = storage_path(self.summary_folder)
+            except Exception:
+                raise ValueError(
+                    "summary_folder must be a Dropbox folder path."
+                ) from None
         for task in self.tasks:
             try:
                 IssueCreate(title=card_title(task))
@@ -173,9 +181,12 @@ class PlanDraft(BaseModel):
 
 
 class PlanDestination(BaseModel):
+    """account_id = the connected provider account the approval is bound to."""
+
     provider: Provider
     id: str | None
     label: str | None
+    account_id: str | None
 
 
 class ExecutionItem(BaseModel):
@@ -248,6 +259,15 @@ class Approval(BaseModel):
     digest: str
 
 
+def connected_account(
+    store: SessionStore, owner: str, provider: Provider
+) -> str | None:
+    try:
+        return get_connection(store, owner, provider).account_id
+    except ReconnectRequired, ProviderUnavailable:
+        return None
+
+
 def destinations_for(
     store: SessionStore, owner: str, draft: PlanDraft
 ) -> list[PlanDestination]:
@@ -255,6 +275,7 @@ def destinations_for(
     found: list[PlanDestination] = []
     if draft.tasks or draft.trello_list_id:
         label = None
+        account = connected_account(store, owner, Provider.TRELLO)
         if draft.trello_list_id:
             try:
                 label = resolve_trello_list(store, owner, draft.trello_list_id).label
@@ -267,13 +288,19 @@ def destinations_for(
                 label = None
         found.append(
             PlanDestination(
-                provider=Provider.TRELLO, id=draft.trello_list_id, label=label
+                provider=Provider.TRELLO,
+                id=draft.trello_list_id,
+                label=label,
+                account_id=account,
             )
         )
     if draft.events:
         found.append(
             PlanDestination(
-                provider=Provider.CALENDAR, id="primary", label="Primary calendar"
+                provider=Provider.CALENDAR,
+                id="primary",
+                label="Primary calendar",
+                account_id=connected_account(store, owner, Provider.CALENDAR),
             )
         )
     found.append(
@@ -281,6 +308,7 @@ def destinations_for(
             provider=Provider.DROPBOX,
             id=draft.summary_folder,
             label=draft.summary_folder,
+            account_id=connected_account(store, owner, Provider.DROPBOX),
         )
     )
     return found
@@ -323,13 +351,28 @@ def insert_revision(
     )
 
 
-def load_plan(store: SessionStore, owner: str, plan_id: UUID) -> PlanView:
-    """Every read is scoped to the verified owner; another user's plan is 404."""
+def run_session(store: SessionStore, run_id: UUID) -> str:
+    """The browser session that started an authorized run."""
+    with store.engine.connect() as db:
+        session = db.scalar(
+            text("SELECT session_hash FROM kickoff_run_access WHERE run_id=:run"),
+            {"run": str(run_id)},
+        )
+    if not isinstance(session, str):
+        raise HTTPException(403, "Run authorization denied.")
+    return session
+
+
+def load_plan(store: SessionStore, owner: str, plan_id: UUID, session: str) -> PlanView:
+    """Every read is scoped to the verified owner; another user's plan is 404.
+
+    approved = approved by ``session``, the reader's own browser session.
+    """
     with store.engine.connect() as db:
         row = db.execute(
             text("""
             SELECT p.current_revision, p.updated_at, r.author, r.body, r.digest,
-                   r.approved_at, e.result
+                   r.approved_at, r.approved_session, e.result
             FROM kickoff_plans p
             JOIN kickoff_plan_revisions r
               ON r.plan_id=p.plan_id AND r.revision=p.current_revision
@@ -346,7 +389,7 @@ def load_plan(store: SessionStore, owner: str, plan_id: UUID) -> PlanView:
         revision=row.current_revision,
         digest=row.digest,
         author=row.author,
-        approved=row.approved_at is not None,
+        approved=row.approved_at is not None and row.approved_session == session,
         plan=PlanDraft.model_validate(body["plan"]),
         destinations=[PlanDestination.model_validate(d) for d in body["destinations"]],
         execution=(
@@ -357,22 +400,39 @@ def load_plan(store: SessionStore, owner: str, plan_id: UUID) -> PlanView:
 
 
 def create_plan(
-    store: SessionStore, owner: str, run_id: UUID, draft: PlanDraft
-) -> PlanView:
+    store: SessionStore, owner: str, run_id: UUID, turn_id: UUID, draft: PlanDraft
+) -> tuple[PlanView, bool]:
+    """Create once per run and turn. A retry returns the saved plan and False."""
+    keys = {"owner": owner, "run": str(run_id), "turn": str(turn_id)}
+    with store.engine.connect() as db:
+        existing = db.scalar(
+            text("""SELECT plan_id FROM kickoff_plans WHERE user_id=:owner
+                AND origin_run_id=:run AND origin_turn_id=:turn"""),
+            keys,
+        )
+    session = run_session(store, run_id)
+    if existing is not None:
+        return load_plan(store, owner, UUID(existing), session), False
     destinations = destinations_for(store, owner, draft)
     body, digest = encode(draft, destinations)
     plan_id, now = uuid4(), int(time.time())
     with store.engine.begin() as db:
-        db.execute(
+        # A concurrent retry for the same turn inserts nothing and reads the winner.
+        created = db.scalar(
             text("""
-            INSERT INTO kickoff_plans(plan_id,user_id,origin_run_id,current_revision,
-                                      created_at,updated_at)
-            VALUES (:plan,:owner,:run,1,:now,:now)
+            INSERT INTO kickoff_plans(plan_id,user_id,origin_run_id,origin_turn_id,
+                                      current_revision,created_at,updated_at)
+            VALUES (:plan,:owner,:run,:turn,1,:now,:now)
+            ON CONFLICT (user_id,origin_run_id,origin_turn_id) DO NOTHING
+            RETURNING plan_id
         """),
-            {"plan": str(plan_id), "owner": owner, "run": str(run_id), "now": now},
+            {**keys, "plan": str(plan_id), "now": now},
         )
-        insert_revision(db, plan_id, 1, "agent", body, digest, now)
-    return load_plan(store, owner, plan_id)
+        if created is not None:
+            insert_revision(db, plan_id, 1, "agent", body, digest, now)
+    if created is None:
+        return create_plan(store, owner, run_id, turn_id, draft)
+    return load_plan(store, owner, plan_id, session), True
 
 
 def add_revision(
@@ -381,6 +441,7 @@ def add_revision(
     plan_id: UUID,
     change: NewRevision,
     author: Literal["agent", "user"],
+    session: str,
 ) -> PlanView:
     """Any edit creates a new revision that needs fresh approval."""
     destinations = destinations_for(store, owner, change.plan)
@@ -412,12 +473,17 @@ def add_revision(
                 409, "The plan changed. Reload it and edit the latest revision."
             )
         insert_revision(db, plan_id, revision, author, body, digest, now)
-    return load_plan(store, owner, plan_id)
+    return load_plan(store, owner, plan_id, session)
 
 
 def unresolved(view: PlanView) -> PlanDestination | None:
     return next(
-        (item for item in view.destinations if not item.id or not item.label), None
+        (
+            item
+            for item in view.destinations
+            if not item.id or not item.label or not item.account_id
+        ),
+        None,
     )
 
 
@@ -432,7 +498,7 @@ def list_plans(session: CurrentSession, store: Store) -> PlanList:
         rows = db.execute(
             text("""
             SELECT p.plan_id, p.current_revision, p.updated_at, r.body, r.approved_at,
-                   e.status
+                   r.approved_session, e.status
             FROM kickoff_plans p
             JOIN kickoff_plan_revisions r
               ON r.plan_id=p.plan_id AND r.revision=p.current_revision
@@ -447,7 +513,8 @@ def list_plans(session: CurrentSession, store: Store) -> PlanList:
                 plan_id=UUID(row.plan_id),
                 assignment_title=json.loads(row.body)["plan"]["assignment_title"],
                 revision=row.current_revision,
-                approved=row.approved_at is not None,
+                approved=row.approved_at is not None
+                and row.approved_session == session.session_hash,
                 execution_status=row.status,
                 updated_at=row.updated_at,
             )
@@ -464,7 +531,7 @@ def trello_lists(session: CurrentSession, store: Store) -> TrelloLists:
 
 @router.get("/api/plans/{plan_id}", response_model=PlanView)
 def get_plan(plan_id: UUID, session: CurrentSession, store: Store) -> PlanView:
-    return load_plan(store, session.user_id, plan_id)
+    return load_plan(store, session.user_id, plan_id, session.session_hash)
 
 
 @router.post(
@@ -476,7 +543,9 @@ def get_plan(plan_id: UUID, session: CurrentSession, store: Store) -> PlanView:
 def edit_plan(
     plan_id: UUID, change: NewRevision, session: CurrentSession, store: Store
 ) -> PlanView:
-    return add_revision(store, session.user_id, plan_id, change, "user")
+    return add_revision(
+        store, session.user_id, plan_id, change, "user", session.session_hash
+    )
 
 
 @router.post(
@@ -490,7 +559,7 @@ def approve_plan(
 ) -> PlanView:
     """Approve exactly the revision and content the browser displayed."""
     owner = session.user_id
-    view = load_plan(store, owner, plan_id)
+    view = load_plan(store, owner, plan_id, session.session_hash)
     if view.execution is not None:
         raise HTTPException(409, "This plan was already published.")
     if view.revision != approval.revision or view.digest != approval.digest:
@@ -498,6 +567,14 @@ def approve_plan(
             409, "The plan changed. Review the latest revision before approving."
         )
     if missing := unresolved(view):
+        if missing.id and missing.label:
+            raise PlanError(
+                409,
+                "reconnect_required",
+                f"Connect {LABELS[missing.provider]}, then save the plan again "
+                "before approving.",
+                step=STEPS[missing.provider],
+            )
         raise PlanError(
             409,
             "destination_required",
@@ -507,21 +584,22 @@ def approve_plan(
     with store.engine.begin() as db:
         db.execute(
             text("""
-            UPDATE kickoff_plan_revisions SET approved_at=:now
+            UPDATE kickoff_plan_revisions SET approved_at=:now, approved_session=:session
             WHERE plan_id=:plan AND revision=:revision AND digest=:digest
-              AND approved_at IS NULL AND EXISTS (
+              AND EXISTS (
                 SELECT 1 FROM kickoff_plans WHERE plan_id=:plan AND user_id=:owner
                   AND current_revision=:revision AND published_revision IS NULL)
         """),
             {
                 "now": int(time.time()),
+                "session": session.session_hash,
                 "plan": str(plan_id),
                 "owner": owner,
                 "revision": approval.revision,
                 "digest": approval.digest,
             },
         )
-    approved = load_plan(store, owner, plan_id)
+    approved = load_plan(store, owner, plan_id, session.session_hash)
     if not approved.approved or approved.revision != approval.revision:
         raise HTTPException(
             409, "The plan changed. Review the latest revision before approving."
@@ -536,12 +614,24 @@ ProgressOwner = Annotated[str, Depends(run_owner(Operation.PROGRESS))]
 
 
 @router.post(
-    "/api/internal/runs/{run_id}/plans", status_code=201, response_model=PlanView
+    "/api/internal/runs/{run_id}/turns/{turn_id}/plans",
+    status_code=201,
+    response_model=PlanView,
+    responses={200: {"model": PlanView, "description": "Saved earlier for this turn"}},
 )
 def agent_create_plan(
-    run_id: UUID, request: NewPlan, owner: ChatOwner, store: Store
+    run_id: UUID,
+    turn_id: UUID,
+    request: NewPlan,
+    owner: ChatOwner,
+    store: Store,
+    response: Response,
 ) -> PlanView:
-    return create_plan(store, owner, run_id, request.plan)
+    """Safe to retry: the same run and turn always return the same plan."""
+    view, created = create_plan(store, owner, run_id, turn_id, request.plan)
+    if not created:
+        response.status_code = 200
+    return view
 
 
 @router.post(
@@ -552,11 +642,13 @@ def agent_create_plan(
 def agent_revise_plan(
     run_id: UUID, plan_id: UUID, change: NewRevision, owner: ChatOwner, store: Store
 ) -> PlanView:
-    return add_revision(store, owner, plan_id, change, "agent")
+    return add_revision(
+        store, owner, plan_id, change, "agent", run_session(store, run_id)
+    )
 
 
 @router.get("/api/internal/runs/{run_id}/plans/{plan_id}", response_model=PlanView)
 def agent_get_plan(
     run_id: UUID, plan_id: UUID, owner: ProgressOwner, store: Store
 ) -> PlanView:
-    return load_plan(store, owner, plan_id)
+    return load_plan(store, owner, plan_id, run_session(store, run_id))
