@@ -1,10 +1,14 @@
 """Scripted progress chat through the Agent and real API authorization."""
 
+import json
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 from issue_tracker_contract import ErrorCode, ServiceError
 
+from agent import main
+from agent.gemini_model import GeminiDraftModel
 from app.kickoff_providers import Provider
 from app.kickoff_sessions import SessionStore
 from tests.kickoff_fixtures import GoogleStub
@@ -17,6 +21,76 @@ from tests.test_kickoff_progress import (
     second_list,
     task,
 )
+
+
+@pytest.mark.parametrize("valid_second_call", [False, True])
+def test_model_progress_tool_rejects_invalid_calls_with_a_bounded_correction(
+    agent_client: TestClient,
+    google: GoogleStub,
+    store: SessionStore,
+    providers: Providers,
+    monkeypatch: pytest.MonkeyPatch,
+    valid_second_call: bool,
+) -> None:
+    user = sign_in(google, store, providers)
+    cutoff = str(day(5))
+    message = f"Could you check our assignments through {cutoff}?"
+    model_calls: list[str] = []
+    tool_paths: list[str] = []
+
+    def gemini(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        declarations = payload["tools"][0]["functionDeclarations"]
+        assert [tool["name"] for tool in declarations] == ["check_progress"]
+        assert payload["contents"] == [{"role": "user", "parts": [{"text": message}]}]
+        assert "cookie" not in request.headers
+        assert user.id not in request.content.decode()
+        instructions = payload["systemInstruction"]["parts"][0]["text"]
+        model_calls.append(instructions)
+        if len(model_calls) == 1:
+            call = {"name": "publish_plan", "args": {"user_id": "another-user"}}
+        elif valid_second_call:
+            call = {"name": "check_progress", "args": {"cutoff_date": cutoff}}
+        else:
+            call = {"name": "check_progress", "args": {"cutoff_date": str(day(6))}}
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {
+                        "finishReason": "STOP",
+                        "content": {"parts": [{"functionCall": call}]},
+                    }
+                ]
+            },
+        )
+
+    model = GeminiDraftModel("test", "synthetic", transport=httpx.MockTransport(gemini))
+    monkeypatch.setitem(
+        main.app.dependency_overrides,
+        main.get_progress_model,
+        lambda: model.progress_tool,
+    )
+    original = httpx.ASGITransport.handle_async_request
+
+    async def record(
+        transport: httpx.ASGITransport, request: httpx.Request
+    ) -> httpx.Response:
+        if request.url.path.endswith("/progress/whats-left"):
+            tool_paths.append(request.url.path)
+        return await original(transport, request)
+
+    monkeypatch.setattr(httpx.ASGITransport, "handle_async_request", record)
+    headers = {"Cookie": f"__session={user.client.cookies['__session']}"}
+    response = agent_client.post(
+        f"/agent/runs/{user.run}/chat", json={"message": message}, headers=headers
+    )
+    assert response.status_code == 200
+    assert len(model_calls) == 2 and "tool call was rejected" in model_calls[1]
+    expected_status = "answered" if valid_second_call else "awaiting_input"
+    assert response.json()["status"] == expected_status
+    assert len(tool_paths) == int(valid_second_call)
+    assert providers.writes() == 0
 
 
 def test_chat_reports_confirmed_and_partial_results_without_writes(

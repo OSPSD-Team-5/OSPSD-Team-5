@@ -25,7 +25,8 @@ from app.kickoff_agent_contracts import Turn, TurnResult
 from app.kickoff_sessions import SessionStore
 from app.main import app
 from tests.kickoff_fixtures import ORIGIN, GoogleStub, browser
-from tests.kickoff_plan_fixtures import LIST, Providers, sign_in
+from tests.kickoff_plan_fixtures import LIST, Agent, Providers, sign_in
+from tests.test_kickoff_plans import approve, create
 from tests.test_kickoff_run_access import service_token
 
 HANDOUT = "Kickoff fixture\nTask: Read the rubric\nEvent: Review | 2030-01-04T15:00:00Z | 2030-01-04T15:30:00Z"
@@ -141,6 +142,55 @@ def test_gemini_draft_uses_existing_progress_store(
     saved = user.get(f"/api/plans/{result['plan_id']}").json()
     assert saved["plan"]["tasks"][0]["title"] == "Write the outline"
     assert agent_client.get(path, headers=headers).json() == result
+
+
+def test_stop_switch_blocks_new_drafts_and_publishing_but_keeps_reads(
+    agent_client: TestClient,
+    google: GoogleStub,
+    store: SessionStore,
+    providers: Providers,
+    agent: Agent,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("KICKOFF_AGENT_EXECUTION_PAUSED", "false")
+    user = sign_in(google, store, providers)
+    headers = {
+        **user.write(),
+        "Cookie": f"__session={user.client.cookies['__session']}",
+    }
+    path = f"/agent/runs/{user.run}"
+    plan = create(agent, user)
+    assert approve(user, plan).status_code == 200
+    publish_path = f"{path}/plans/{plan['plan_id']}/publish"
+    body = {"turn_id": str(uuid4()), "handout": HANDOUT}
+    with store.engine.connect() as db:
+        tokens = db.scalar(text("SELECT count(*) FROM kickoff_run_tokens"))
+
+    monkeypatch.setenv("KICKOFF_AGENT_EXECUTION_PAUSED", "true")
+    for route, payload in (
+        (path + "/turns", body),
+        (publish_path, {"revision": 1}),
+    ):
+        response = agent_client.post(route, json=payload, headers=headers)
+        assert response.status_code == 503
+        assert response.json()["error"]["code"] == "execution_paused"
+        assert response.headers["cache-control"] == "private, no-store"
+
+    assert agent_client.get(path, headers=headers).json()["status"] == "idle"
+    assert user.client.get(f"/api/plans/{plan['plan_id']}").json()["approved"]
+    assert providers.writes() == 0
+    with store.engine.connect() as db:
+        assert db.scalar(text("SELECT count(*) FROM kickoff_run_tokens")) == tokens
+        assert db.scalar(text("SELECT count(*) FROM kickoff_plan_executions")) == 0
+
+    monkeypatch.setenv("KICKOFF_AGENT_EXECUTION_PAUSED", "false")
+    published = agent_client.post(publish_path, headers=headers, json={"revision": 1})
+    assert published.json()["status"] == "succeeded"
+    assert providers.writes() == 3
+    assert (
+        agent_client.post(path + "/turns", json=body, headers=headers).json()["status"]
+        == "awaiting_approval"
+    )
 
 
 def test_draft_progress_is_durable_and_polling_does_not_mint_tokens(

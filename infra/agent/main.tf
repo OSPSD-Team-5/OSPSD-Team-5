@@ -2,7 +2,10 @@ locals {
   region = "us-central1"
   name   = "team5-kickoff-agent-${var.environment}"
   settings = merge(
-    { KICKOFF_MODEL_BACKEND = var.model.backend },
+    {
+      KICKOFF_MODEL_BACKEND          = var.model.backend
+      KICKOFF_AGENT_EXECUTION_PAUSED = tostring(var.execution_paused)
+    },
     var.model.name == null ? {} : { KICKOFF_MODEL_NAME = var.model.name },
     var.api == null ? {} : {
       KICKOFF_API_BASE_URL = var.api.service_url
