@@ -19,7 +19,7 @@ import type {
   WhatsLeftResponse,
 } from "@/api/types";
 import { mapApiError, type Leftover, type MappedUiError, type WorkflowStep } from "@/lib/errors";
-import { getBrowserTimeZone } from "@/lib/utils";
+import { getBrowserTimeZone, normalizeSummaryFolder } from "@/lib/utils";
 
 type ApiPlanView = components["schemas"]["PlanView"];
 type ApiPlanExecution = components["schemas"]["PlanExecution"];
@@ -133,7 +133,14 @@ async function fetchAgentJson(url: string, init?: RequestInit): Promise<unknown>
       ...init,
     });
     const text = await response.text();
-    const parsed: unknown = text ? JSON.parse(text) : null;
+    let parsed: unknown = null;
+    if (text) {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = null;
+      }
+    }
     if (!response.ok) {
       throw toMappedClientError(parsed, response.status);
     }
@@ -270,13 +277,13 @@ function mapPlanView(data: ApiPlanView, fallbackRunId = ""): PlanSnapshot {
 }
 
 function serializePlanDraft(draft: DraftPlan): components["schemas"]["PlanDraft"] {
-  const cleanFolder = draft.dropboxPath.trim();
+  const cleanFolder = normalizeSummaryFolder(draft.dropboxPath);
   return {
     assignment_title: draft.assignmentTitle.trim(),
     tasks: draft.tasks.map((task) => ({
       id: task.id,
       title: task.title.trim(),
-      owner: task.owner.trim(),
+      owner: task.owner.trim().slice(0, 80),
       due_date: task.dueDate.trim() ? task.dueDate.trim() : null,
     })),
     events: draft.events.map((event) => ({
