@@ -39,8 +39,20 @@ jobs:
           uv run mypy scripts/verify_put_live.py
           uv run mypy scripts/check_calendar_wheel.py
           uv run mypy scripts/verify_calendar_package_live.py
+      - name: Locate PostgreSQL for the migration test
+        # The runner image ships PostgreSQL; tests/test_kickoff_postgres.py
+        # starts its own disposable cluster from these binaries.
+        run: |
+          bin="$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -n 1)"
+          test -x "$bin/initdb" && test -x "$bin/pg_ctl" && test -x "$bin/psql"
+          echo "KICKOFF_TEST_PG_BIN=$bin" >> "$GITHUB_ENV"
       - name: Test
         run: uv run pytest --ignore=tests/test_shared_conformance.py
+      - name: PostgreSQL migration test must run, not skip
+        run: |
+          set -o pipefail
+          uv run pytest -q -rs tests/test_kickoff_postgres.py | tee "$RUNNER_TEMP/pg.txt"
+          ! grep -q skipped "$RUNNER_TEMP/pg.txt"
       - name: Shared conformance (controlled provider)
         run: >-
           uv run pytest -v
