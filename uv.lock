@@ -1023,7 +1023,7 @@ requires-dist = [
     { name = "ruff", specifier = "==0.16.10" },
     { name = "sqlalchemy", specifier = "==2.1.9" },
     { name = "starlette", specifier = "==1.7.0" },
-    { name = "team-4-issue-tracker-trello", git = "https://github.com/Tyler-Arciniaga/OSPSD-Team-4.git?subdirectory=team-4-trello-impl&rev=team-4-issue-tracker-trello-v1.0.0" },
+    { name = "team-4-issue-tracker-trello", git = "https://github.com/Tyler-Arciniaga/OSPSD-Team-4.git?subdirectory=team-4-trello-impl&rev=team-4-issue-tracker-trello-v1.1.0" },
     { name = "team1-dropbox-storage", git = "https://github.com/Dayana20/sandbox.git?subdirectory=packages%2Fteam1_dropbox&rev=784be97fc111338c6746b9d7288bf84a333a9b16" },
     { name = "team5-calendar", directory = "packages/team5-calendar" },
     { name = "typing-extensions", specifier = "==4.16.0" },
@@ -1417,8 +1417,8 @@ wheels = [
 
 [[package]]
 name = "team-4-issue-tracker-trello"
-version = "1.0.0"
-source = { git = "https://github.com/Tyler-Arciniaga/OSPSD-Team-4.git?subdirectory=team-4-trello-impl&rev=team-4-issue-tracker-trello-v1.0.0#c88ce2fd287f2524ba09ad5d94faf3983fdac08d" }
+version = "1.1.0"
+source = { git = "https://github.com/Tyler-Arciniaga/OSPSD-Team-4.git?subdirectory=team-4-trello-impl&rev=team-4-issue-tracker-trello-v1.1.0#73daee42a219c001b9c720aeed14fc0ab049b51d" }
 dependencies = [
     { name = "issue-tracker-contract" },
 ]
