@@ -1,0 +1,122 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-rail: var(--rail);
+  --color-surface: var(--surface);
+  --color-surface-subtle: var(--surface-subtle);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-surface: var(--primary-surface);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+
+  --color-success: var(--success);
+  --color-success-surface: var(--success-surface);
+  --color-warning: var(--warning);
+  --color-warning-surface: var(--warning-surface);
+  --color-destructive: var(--destructive);
+  --color-destructive-surface: var(--destructive-surface);
+
+  --color-trello: var(--trello);
+  --color-trello-surface: var(--trello-surface);
+  --color-calendar: var(--calendar);
+  --color-calendar-surface: var(--calendar-surface);
+  --color-dropbox: var(--dropbox);
+  --color-dropbox-surface: var(--dropbox-surface);
+}
+
+:root {
+  --background: #ffffff;
+  --foreground: #141413;
+  --rail: #f8f8f6;
+  --surface: #ffffff;
+  --surface-subtle: #f4f4f1;
+  --muted: #ecebe6;
+  --muted-foreground: #66645e;
+  --border: #e6e5e0;
+  --border-strong: #d4d2ca;
+  --input: #d6d4cc;
+  --ring: #0f766e;
+
+  --primary: #0f766e;
+  --primary-foreground: #ffffff;
+  --primary-surface: #eefaf6;
+  --secondary: #f2f1ec;
+  --secondary-foreground: #1c1b18;
+
+  --success: #0f766e;
+  --success-surface: #eefaf6;
+  --warning: #b45309;
+  --warning-surface: #fef7e6;
+  --destructive: #be123c;
+  --destructive-surface: #fff1f2;
+
+  --trello: #1d4ed8;
+  --trello-surface: #eff6ff;
+  --calendar: #0f766e;
+  --calendar-surface: #ecfdf5;
+  --dropbox: #4338ca;
+  --dropbox-surface: #eef2ff;
+}
+
+@layer base {
+  html {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scrollbar-gutter: stable;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background-color: var(--background);
+    color: var(--foreground);
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.shadow-card {
+  border: 1px solid var(--border);
+  box-shadow: 0 1px 2px 0 rgb(20 20 19 / 0.04);
+}
+
+.shadow-dialog {
+  border: 1px solid var(--border);
+  box-shadow:
+    0 0 0 1px rgb(20 20 19 / 0.04),
+    0 12px 32px -8px rgb(20 20 19 / 0.16);
+}
