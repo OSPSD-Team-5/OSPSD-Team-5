@@ -214,4 +214,130 @@ describe("Account & connected apps screen (Level 4.1)", () => {
       expect(screen.getByText("Not connected")).toBeInTheDocument();
     });
   });
+
+  it("immediately shows Continue with Google after Sign out (204) without a reload", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/auth/session")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              user: { id: "acct-12345678-uuid" },
+              csrf_token: "csrf-signout-1",
+              connections: [
+                {
+                  provider: "calendar",
+                  status: "connected",
+                  account_label: "kapui@nyu.edu",
+                  target_label: null,
+                },
+                {
+                  provider: "trello",
+                  status: "disconnected",
+                  account_label: null,
+                  target_label: null,
+                },
+                {
+                  provider: "dropbox",
+                  status: "disconnected",
+                  account_label: null,
+                  target_label: null,
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url.includes("/api/auth/logout")) {
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    const user = userEvent.setup();
+    renderApp("/connections", { previewMode: false });
+
+    expect(await screen.findByText("Signed in with Google")).toBeInTheDocument();
+    const signOutButton = screen.getByRole("button", { name: /^sign out$/i });
+    await user.click(signOutButton);
+
+    expect(
+      await screen.findByRole("button", { name: /continue with google/i }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Signed in with Google")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^sign out$/i })).not.toBeInTheDocument();
+
+    const logoutCall = fetchMock.mock.calls.find(([arg]) => {
+      const url = arg instanceof Request ? arg.url : String(arg);
+      return url.endsWith("/api/auth/logout");
+    });
+    expect(logoutCall).toBeDefined();
+    const logoutReq = logoutCall?.[0];
+    if (!(logoutReq instanceof Request)) throw new Error("Expected Request instance");
+    expect(logoutReq.headers.get("X-CSRF-Token")).toBe("csrf-signout-1");
+  });
+
+  it("immediately shows Continue with Google after Sign out everywhere (204) without a reload", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/auth/session")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              user: { id: "acct-12345678-uuid" },
+              csrf_token: "csrf-signout-all",
+              connections: [
+                {
+                  provider: "calendar",
+                  status: "disconnected",
+                  account_label: null,
+                  target_label: null,
+                },
+                {
+                  provider: "trello",
+                  status: "disconnected",
+                  account_label: null,
+                  target_label: null,
+                },
+                {
+                  provider: "dropbox",
+                  status: "disconnected",
+                  account_label: null,
+                  target_label: null,
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url.includes("/api/auth/logout-all")) {
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    const user = userEvent.setup();
+    renderApp("/connections", { previewMode: false });
+
+    expect(await screen.findByText("Signed in with Google")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /sign out everywhere/i }));
+    expect(await screen.findByText("Sign out on all devices?")).toBeInTheDocument();
+
+    const confirmButtons = screen.getAllByRole("button", { name: /sign out everywhere/i });
+    await user.click(confirmButtons[confirmButtons.length - 1]!);
+
+    expect(
+      await screen.findByRole("button", { name: /continue with google/i }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Signed in with Google")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^sign out$/i })).not.toBeInTheDocument();
+
+    const logoutAllCall = fetchMock.mock.calls.find(([arg]) => {
+      const url = arg instanceof Request ? arg.url : String(arg);
+      return url.endsWith("/api/auth/logout-all");
+    });
+    expect(logoutAllCall).toBeDefined();
+  });
 });

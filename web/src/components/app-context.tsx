@@ -88,7 +88,16 @@ export function AppProvider({
 
   function clearOnSignOut(): void {
     setCsrfToken(null);
-    queryClient.clear();
+    void queryClient.cancelQueries();
+    queryClient.removeQueries({
+      predicate: (query) =>
+        !(
+          Array.isArray(query.queryKey) &&
+          query.queryKey[0] === SESSION_QUERY_KEY[0] &&
+          query.queryKey[1] === SESSION_QUERY_KEY[1]
+        ),
+    });
+    queryClient.setQueryData(SESSION_QUERY_KEY, EMPTY_SESSION);
   }
 
   return (
