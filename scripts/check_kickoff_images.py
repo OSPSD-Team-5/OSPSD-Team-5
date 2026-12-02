@@ -62,6 +62,8 @@ def check_images(root: Path) -> dict[str, object]:
         "none",
         "--env",
         "CALENDAR_MODE=kickoff",
+        "--env",
+        "K_SERVICE=team5-kickoff-api-verify",
         "--entrypoint",
         "python",
         API,
