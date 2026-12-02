@@ -3,8 +3,9 @@
 import os
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from datetime import date
 from typing import Literal
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 from uuid import UUID
 
 import httpx
@@ -20,6 +21,7 @@ from app.kickoff_agent_contracts import (
     Turn,
 )
 from app.kickoff_plans import PlanErrorResponse, PlanExecution
+from app.kickoff_progress import WhatsLeft
 from app.kickoff_publish import PublishRequest
 
 CREDENTIAL_URL = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity"
@@ -157,12 +159,12 @@ class KickoffAPI:
         self,
         request: Request,
         run_id: UUID,
-        operation: Literal["chat", "cancel", "publish"],
+        operation: Literal["chat", "cancel", "progress", "publish"],
     ) -> dict[str, str]:
         token = await self._call(
             "POST",
             f"/api/internal/runs/{run_id}/authorize/{operation}",
-            self._browser(request, write=True),
+            self._browser(request, write=operation != "progress"),
             RunToken,
         )
         return {**self.service, "X-Kickoff-Run-Token": token.run_token}
@@ -170,6 +172,18 @@ class KickoffAPI:
     async def progress(self, request: Request, run_id: UUID) -> RunProgress:
         return await self._call(
             "GET", self._path(run_id), self._browser(request, write=False), RunProgress
+        )
+
+    async def whats_left(
+        self, request: Request, run_id: UUID, cutoff: date, timezone: str
+    ) -> WhatsLeft:
+        grant = await self._authorize(request, run_id, "progress")
+        query = urlencode({"cutoff_date": cutoff.isoformat(), "timezone": timezone})
+        return await self._call(
+            "GET",
+            f"/api/internal/runs/{run_id}/progress/whats-left?{query}",
+            grant,
+            WhatsLeft,
         )
 
     async def claim(

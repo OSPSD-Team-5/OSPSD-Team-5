@@ -13,10 +13,12 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from agent.api import KickoffAPI, PublishRejected, get_api, settings
+from agent.chat import ProgressAnswer, ProgressQuestion, answer, cutoff_from_message
 from agent.gemini_model import GeminiDraftModel
 from agent.model import Model, ScriptedModel
 from agent.plan_adapter import to_plan
 from app.kickoff_agent_contracts import (
+    ClarificationNeeded,
     DraftReady,
     ReviewReady,
     RunProgress,
@@ -26,6 +28,7 @@ from app.kickoff_agent_contracts import (
     TurnResult,
 )
 from app.kickoff_plans import PLAN_ERRORS, PlanExecution
+from app.kickoff_progress import check_cutoff, parse_zone
 from app.kickoff_publish import PublishRequest
 
 REQUEST_SECONDS = 52
@@ -99,6 +102,21 @@ async def ready() -> Response:
 @app.get("/agent/runs/{run_id}")
 async def progress(run_id: UUID, request: Request, api: API) -> RunProgress:
     return await api.progress(request, run_id)
+
+
+@app.post("/agent/runs/{run_id}/chat")
+async def chat(
+    run_id: UUID, body: ProgressQuestion, request: Request, api: API
+) -> ProgressAnswer | ClarificationNeeded:
+    zone = parse_zone(body.timezone)
+    cutoff = cutoff_from_message(body.message)
+    if cutoff is None:
+        await api.progress(request, run_id)
+        return ClarificationNeeded(
+            message="Which date should I check through? Use YYYY-MM-DD."
+        )
+    result = await api.whats_left(request, run_id, check_cutoff(cutoff, zone), zone.key)
+    return answer(result)
 
 
 @app.post("/agent/runs/{run_id}/turns")

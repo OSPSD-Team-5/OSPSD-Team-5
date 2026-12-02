@@ -311,6 +311,24 @@ Kristie provisioned the Neon Postgres database `kickoff` and reported successful
 
 Once the UI build, API login flow and minimum Agent request/polling endpoints are available, Kristie will connect the hosting configuration. Verify in a browser that the original paths work, login and provider callbacks bind to the initiating session, and the Agent can use that session through the API. Check CSRF rejection, logout on both routes and the cache headers on user-specific success and error responses. [Hosted verification plan](https://nyu-cwf8604.slack.com/archives/C0C1QGG5R0F/p1795971268592529)
 
+### Track 4 progress chat
+
+`POST /agent/runs/{run_id}/chat` accepts a browser session and a JSON body
+with `message` and optional IANA `timezone` (defaults to UTC). Ask
+“What’s left before 2026-12-10?” or reply with the date alone. If the Agent
+cannot identify a cutoff from either form, it checks run ownership and
+asks for a date without calling providers.
+
+For a valid cutoff, the Agent obtains a progress-scoped token and reads
+`GET /api/internal/runs/{run_id}/progress/whats-left`. The API verifies
+run ownership and uses the signed-in user's connections. Only the cutoff
+and time zone are sent as query parameters. The chat reply lists confirmed
+items, unconfirmed Trello tasks, providers that need reconnecting, and
+providers whose reads failed. An empty confirmed list is described as
+such even when some reads failed. The chat handles this read with a fixed
+intent parser and uses no model or provider write. This endpoint is
+separate from the existing Upcoming screen's direct API request.
+
 ### Track 4 draft, polling, and publish handoff
 
 | Browser route | Service | Contract |
