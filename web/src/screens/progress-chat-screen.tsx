@@ -3,10 +3,11 @@ import { Link } from "@tanstack/react-router";
 import { useRef, useState, type FormEvent } from "react";
 
 import { askAgentProgress, createAgentRun, KickoffApiError } from "@/api/client";
-import type { ProgressChatResponse, WhatsLeftItem } from "@/api/types";
+import type { WhatsLeftItem } from "@/api/types";
 import { useAppContext } from "@/components/app-context";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { mapApiError } from "@/lib/errors";
 import { formatDateTime, getBrowserTimeZone, safeExternalUrl } from "@/lib/utils";
 
 function ProgressItems({ title, items }: { title: string; items: WhatsLeftItem[] }) {
@@ -38,7 +39,6 @@ function ProgressItems({ title, items }: { title: string; items: WhatsLeftItem[]
 export function ProgressChatScreen({ onClose }: { onClose: () => void }) {
   const { session } = useAppContext();
   const [message, setMessage] = useState("");
-  const [reply, setReply] = useState<ProgressChatResponse | null>(null);
   const runId = useRef<string | null>(null);
   const chat = useMutation({
     mutationFn: async (question: string) => {
@@ -49,12 +49,22 @@ export function ProgressChatScreen({ onClose }: { onClose: () => void }) {
         timezone: getBrowserTimeZone(),
       });
     },
-    onSuccess: (result) => {
-      setReply(result);
-      setMessage("");
+    onSuccess: () => setMessage(""),
+    onError: (error) => {
+      if (!(error instanceof KickoffApiError)) return;
+      const { code } = error.uiError;
+      if (code === "not_found" || code === "unauthorized" || code === "access_denied") {
+        runId.current = null;
+      }
     },
   });
-  const error = chat.error instanceof KickoffApiError ? chat.error.uiError : null;
+  const reply = chat.data;
+  const error =
+    chat.error instanceof KickoffApiError
+      ? chat.error.uiError
+      : chat.error
+        ? mapApiError({ code: "unknown" })
+        : null;
 
   function submit(event: FormEvent) {
     event.preventDefault();

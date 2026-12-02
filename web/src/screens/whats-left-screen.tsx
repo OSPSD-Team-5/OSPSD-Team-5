@@ -107,7 +107,11 @@ export function WhatsLeftScreen() {
   if (chatOpen && !previewMode) {
     return (
       <ProgressChatScreen
-        key={session.authenticated ? session.user?.id : "signed-out"}
+        key={
+          session.authenticated
+            ? `${session.user?.id ?? ""}:${session.csrfToken ?? ""}`
+            : "signed-out"
+        }
         onClose={() => setChatOpen(false)}
       />
     );

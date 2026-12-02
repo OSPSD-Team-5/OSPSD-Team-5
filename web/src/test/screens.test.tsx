@@ -1,11 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { setCsrfToken } from "@/api/client";
-import { AppProvider } from "@/components/app-context";
+import { AppProvider, SESSION_QUERY_KEY } from "@/components/app-context";
 import { router as appRouter } from "@/router";
 
 function renderApp(initialPath: string, { previewMode = false } = {}) {
@@ -17,13 +17,14 @@ function renderApp(initialPath: string, { previewMode = false } = {}) {
     history: createMemoryHistory({ initialEntries: [initialPath] }),
   });
 
-  return render(
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <AppProvider initialPreviewMode={previewMode}>
         <RouterProvider router={testRouter} />
       </AppProvider>
     </QueryClientProvider>,
   );
+  return { ...view, queryClient };
 }
 
 afterEach(() => {
@@ -1013,18 +1014,20 @@ describe("New plan studio (Scenario 1)", () => {
 });
 
 describe("Upcoming screen (Scenario 2)", () => {
-  it("continues Agent progress chat after a clarification on the same run", async () => {
-    const runId = "88888888-8888-4888-8888-888888888888";
+  it("reuses the chat run until it expires or the same user's session rotates", async () => {
     const messages: string[] = [];
+    const chatPaths: string[] = [];
     let runs = 0;
+    let csrfToken = "chat-csrf";
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = input instanceof Request ? input.url : String(input);
-      const json = (data: unknown) =>
+      const json = (data: unknown, status = 200) =>
         new Response(JSON.stringify(data), {
+          status,
           headers: { "Content-Type": "application/json" },
         });
       if (url.endsWith("/api/auth/session")) {
-        return json({ user: { id: "student" }, csrf_token: "chat-csrf", connections: [] });
+        return json({ user: { id: "student" }, csrf_token: csrfToken, connections: [] });
       }
       if (url.includes("/api/progress/whats-left")) {
         return json({
@@ -1039,9 +1042,9 @@ describe("Upcoming screen (Scenario 2)", () => {
       }
       if (url.endsWith("/api/runs")) {
         runs += 1;
-        return json({ run_id: runId });
+        return json({ run_id: `run-${runs}` });
       }
-      if (url.endsWith(`/agent/runs/${runId}/chat`)) {
+      if (url.endsWith("/chat")) {
         const request: unknown = JSON.parse(typeof init?.body === "string" ? init.body : "{}");
         if (
           typeof request !== "object" ||
@@ -1052,8 +1055,12 @@ describe("Upcoming screen (Scenario 2)", () => {
           throw new Error("Expected a chat message");
         }
         messages.push(request.message);
+        chatPaths.push(url);
         if (messages.length === 1) {
           return json({ status: "awaiting_input", message: "Which date should I check through?" });
+        }
+        if (messages.length === 3) {
+          return json({ detail: "Run unavailable." }, 404);
         }
         const item = {
           id: "card-1",
@@ -1079,7 +1086,7 @@ describe("Upcoming screen (Scenario 2)", () => {
     });
 
     const user = userEvent.setup();
-    renderApp("/whats-left");
+    const { queryClient } = renderApp("/whats-left");
     await screen.findByText("Upcoming summary");
     await user.click(screen.getByRole("button", { name: /^ask agent$/i }));
     const input = await screen.findByRole("textbox", { name: /ask the agent/i });
@@ -1093,6 +1100,33 @@ describe("Upcoming screen (Scenario 2)", () => {
     expect(screen.getByText("Check permissions")).toBeInTheDocument();
     expect(messages).toEqual(["What’s left?", "2026-12-02"]);
     expect(runs).toBe(1);
+
+    await user.type(input, "2026-12-03");
+    await user.click(screen.getByRole("button", { name: /^send$/i }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByText("Review the draft")).not.toBeInTheDocument();
+    expect(screen.queryByText("Check permissions")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^send$/i }));
+    expect(await screen.findByText("Review the draft")).toBeInTheDocument();
+    expect(runs).toBe(2);
+
+    csrfToken = "rotated-csrf";
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
+    });
+    await waitFor(() => expect(screen.queryByText("Review the draft")).not.toBeInTheDocument());
+    const newInput = screen.getByRole("textbox", { name: /ask the agent/i });
+    await user.type(newInput, "2026-12-04");
+    await user.click(screen.getByRole("button", { name: /^send$/i }));
+    expect(await screen.findByText("Review the draft")).toBeInTheDocument();
+    expect(chatPaths).toEqual([
+      "/agent/runs/run-1/chat",
+      "/agent/runs/run-1/chat",
+      "/agent/runs/run-1/chat",
+      "/agent/runs/run-2/chat",
+      "/agent/runs/run-3/chat",
+    ]);
   });
 
   it("renders deadline items grouped by day and shows a clear empty state for an earlier cutoff", async () => {
