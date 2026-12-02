@@ -374,4 +374,15 @@ metadata. `/health` checks process response and `/ready` checks local
 configuration. Hosted identity, routing, and database probes verify dependency
 access separately.
 
+For real-model drafting, set `KICKOFF_MODEL_BACKEND=openai`,
+`KICKOFF_MODEL_NAME` to a model with Responses API Structured Outputs
+support, and `KICKOFF_MODEL_API_KEY` from the runtime secret. Keep
+`scripted` for CI and hosting probes. `/ready` checks local model configuration.
+The Agent sends the handout, supplied member names and clarification as source
+data. The request disables response storage and limits output tokens. The
+response is validated against the same draft types used by the scripted model.
+A provider refusal produces a local clarification message. Timeouts,
+incomplete responses and invalid drafts produce `interrupted`. The model call
+receives no provider credentials or tools.
+
 For the external check, arrange course-staff test access where required. A student outside Team 5 follows the getting-started page, signs in, connects all three providers, completes a scenario, returns later and disconnects one provider. Record the tested revision, result and any fixes after the walkthrough.
