@@ -18,16 +18,20 @@ empty secret containers, without a Cloud Run service. Existing state bucket:
 Kristie subsequently created/reported Hosting site `ospsd-team5`, canonical
 origin `https://ospsd-team5.web.app`. No application content is claimed deployed.
 
-The working tree incorporates merged #73 (`88c3b91`, M2 merge `9fdc77e`).
-#70/#72/#74/#75 remain separate unmerged work. #73 provides scripted draft,
-progress and cancel, not the complete saved-plan/publish flow.
+December 2 integration: local merge `3fd9555` incorporates M2 `d6b4c6e`,
+including #70/#72/#74/#75. The published `715fea6` images and their evidence remain
+historical artifacts; they are not the new integrated candidate. #77 remains an
+open live-UI wiring follow-up. Merged Agent still returns no live PlanWriter and
+has no Agent publish trigger; deployment alone does not supply these operations.
+#76 is still open; equivalent mandatory PostgreSQL CI steps are incorporated here,
+with existing Track 5 type/image/infrastructure checks retained.
 
 | Browser path | Receiver | Rule |
 | --- | --- | --- |
 | `/api/auth/*`, `/api/connections/*`, `/api/runs` | API | Preserve the full path and query |
 | `/agent/runs/{run_id}/turns`, `/agent/runs/{run_id}`, `/agent/runs/{run_id}/cancel` | Agent | Preserve the full path; session/CSRF forwarded to API as implemented |
-| `/api/plans/*`, `/api/destinations/*`, `/api/workflows/scheduled-issues` | API, after #72 | Per-user endpoints; do not enable the legacy M1 route |
-| `/api/progress/whats-left` | API, after #74 | Snake-case response and read limitations require UI alignment |
+| `/api/plans/*`, `/api/destinations/*`, `/api/workflows/scheduled-issues` | API, merged #72 | Per-user endpoints; do not enable the legacy M1 route |
+| `/api/progress/whats-left` | API, merged #74 | Snake-case response and read limitations require UI alignment |
 
 Agent progress now calls the authenticated API progress read directly: one
 per-user quota check and no run-token insertion on each poll. Verify the actual
@@ -197,26 +201,36 @@ first hosted probe. #75's real-model support is not part of this acceptance.
 
 ## Application blockers before full acceptance
 
-- #70: logout UI fix and wiring to final routes/responses; rebuild/re-export the
-  client after backend integration. Preview/demo data is not provider evidence.
-- #72: session-bound fresh approval, idempotent draft creation, and precise Trello
-  revocation handling remain review issues. Wait for fixes before real publishing.
-- #73: `get_plan_writer()` still returns `None`; the real saved-plan writer and
-  publish handoff need Track 2/4 implementation. Deployment alone cannot add them.
-- #74: approved-list tracking, bounded-list completeness and optional due dates
-  still need the reviewed fixes before trusting Scenario 2 results.
+- #77: live UI wiring is still open; the base UI #70 has merged. Follow-up
+  `3172dd0` recovers an ambiguous publish response through saved execution state.
+  Recheck build/OpenAPI alignment on the final integrated source.
+- #72/#74: merged. Fresh approval is session-bound; draft creation is retry-safe
+  at `POST /api/internal/runs/{run_id}/turns/{turn_id}/plans`. Scenario 2 adds
+  `unconfirmed` and `unavailable_providers`. These are no longer pending fixes.
+- Agent: `get_plan_writer()` still returns `None`; Juno must connect the saved-plan
+  writer to that finalized Track 2 path. #77's proposed
+  `POST /agent/runs/{run_id}/plans/{plan_id}/publish` is not in merged Agent.
+  Agree/implement that handoff with Juno/Ka Pui before full S1 acceptance.
+- Gemini #75 is merged, using the existing model backend/name/API-key settings.
+  Scripted remains the initial hosted mode; paid/free-tier model verification
+  and key/quota setup are separate Juno-owned work.
+- Migration 006 and its grants still need operator execution on the initialized
+  DB. [Guarded upgrade](HW3_SCHEMA_UPGRADE.md) verifies the recorded six versions
+  and source before allowing 006; do not rerun empty-schema initialization.
 
-This handoff does not claim a live URL, deployed revision, completed product
-scenario or launch readiness.
-
+This handoff does not claim a deployed revision, completed product scenario or
+launch readiness for the new integrated candidate.
 
 ## Secure runtime configuration handoff
 
 Metadata inspection found no enabled versions for all eight dedicated secrets
 before operator entry. This is a version inventory, not validation of OAuth apps.
-Kristie has requested Google Web OAuth, Dropbox/Trello app availability, scopes,
-test-user eligibility, exact callback registration and the persistent grant key
-from Jim. Do not substitute the old CLI Google client or Trello user token for
+Jim subsequently configured the Google/Calendar/Dropbox callbacks and Trello
+origin. Metadata inspection confirmed version 1 enabled for all six provider
+client entries; no value access was needed. The grant-key entry was still empty.
+Tester eligibility remains a separate hosted requirement: two different Google
+identities, an additional Dropbox test user beyond owner-only, and actual
+TA/professor assessment accounts where they connect their own providers. Do not substitute the old CLI Google client or Trello user token for
 these application client IDs/secrets. Do not replace an existing ciphertext key.
 
 The helper initializes exactly one **empty** dedicated runtime secret, never a
@@ -363,3 +377,16 @@ DB metadata/ACL verification, not a browser/API workflow or OAuth success.
 DB URL version 1 and the initial six migrations are ready for the current
 published source. Outstanding service startup configuration is the seven OAuth
 application/grant-key secrets. No M2 API/Agent service or UI has been deployed.
+
+
+## Next operation after this preparation commit
+
+Use the [006 upgrade guide](HW3_SCHEMA_UPGRADE.md). Offline inspection may run
+now; pin a full candidate commit before owner inspection/execution. This work
+has not contacted the DB or applied 006. Confirm recovery/compatibility, perform
+read-only ledger inspection, then apply 006 in the next work bundle and verify
+runtime schema/ACLs independently. A rolled-back image cannot undo schema changes.
+The CI prerequisite mirrors unmerged #76 rather than claiming that PR is merged.
+Real PostgreSQL execution is required on the Ubuntu runner; a local Windows skip
+is recorded as a skip, never an acceptance result. Existing live evidence is
+retained without rewriting its candidate or implying it covers these new changes.

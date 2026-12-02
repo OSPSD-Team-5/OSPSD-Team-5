@@ -73,7 +73,11 @@ repaired existing Neon defaults; disposable ACL regression and local API build
 passed. December 2: API/Agent/migration images were published and isolated digest
 smoke passed. Kristie applied initial migrations 001-005/040; independent Cloud
 Run runtime TLS/schema/ACL verification passed. OAuth/grant-key configuration and
-service/UI deployment remain pending; see [deployment handoff](HW3_HOSTING_DEPLOYMENT_HANDOFF.md).
+service/UI deployment remain pending. December 2 follow-up: M2 #70/#72/#74/#75
+are integrated; #76-equivalent mandatory PostgreSQL CI and guarded 006 upgrade
+preparation are added. 006 has not been applied. Jim's six provider entries have
+version 1 enabled; grant key/testers and live Agent writer/publish remain open.
+See [deployment handoff](HW3_HOSTING_DEPLOYMENT_HANDOFF.md).
 
 - Supports S1/R; owner Kristie; depends on service builds and Niriti's migration contract.
 - Done: reviewed M2 commit deploys identifiable API/agent/UI artifacts through CI,

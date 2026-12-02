@@ -1,9 +1,14 @@
 # One-off M2 migration delivery preparation
 
 Owner: Kristie, Track 5. Prepared with Codex assistance, December 1, 2026.
-Status: local delivery preparation and disposable-DB ACL regression. Existing
-Neon defaults were repaired by Kristie; no application migration or cloud deploy
-is claimed. See `HW3_POSTGRES_SETUP.md` for the operator-side result.
+December 2 update: images for historical candidate `715fea6` were published and
+isolated digest smoke passed. Kristie applied the initial six migrations and
+independent Cloud Run runtime TLS/schema/ACL checks passed. Latest M2 now adds
+006; [guarded upgrade](HW3_SCHEMA_UPGRADE.md) and mandatory disposable PostgreSQL
+CI are prepared, but 006 has not been applied by this work. No M2 hosted
+acceptance is claimed. The December 1 baseline below is retained as history;
+local Docker repair is not required when runner-based image checks are used.
+Current status: [deployment handoff](HW3_HOSTING_DEPLOYMENT_HANDOFF.md).
 
 ## Boundary and inputs
 
