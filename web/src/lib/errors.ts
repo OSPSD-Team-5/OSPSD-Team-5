@@ -3,6 +3,11 @@ import type { components } from "@/api/generated";
 export type ApiErrorCode =
   | components["schemas"]["ErrorCode"]
   | "reconnect_required"
+  | "approval_required"
+  | "destination_required"
+  | "destination_unavailable"
+  | "provider_uncertain"
+  | "session_ended"
   | "unauthorized"
   | "network_error"
   | "unknown";
@@ -52,6 +57,28 @@ const ERROR_COPY: Record<ApiErrorCode, { title: string; guidance: string }> = {
     guidance:
       "Reconnect the affected service before publishing. Your edited draft is still saved here.",
   },
+  approval_required: {
+    title: "Approval needed",
+    guidance: "Review the latest revision and confirm approval before publishing.",
+  },
+  destination_required: {
+    title: "Destination required",
+    guidance: "Select a Trello list and Dropbox folder, then save the plan before approving.",
+  },
+  destination_unavailable: {
+    title: "Destination changed or unavailable",
+    guidance:
+      "Check your selected Trello list and connected account in Connections, save a fresh revision, and approve again.",
+  },
+  provider_uncertain: {
+    title: "Write status uncertain",
+    guidance:
+      "Do not resend automatically. Check the items listed below in your connected apps before retrying.",
+  },
+  session_ended: {
+    title: "Session ended during publish",
+    guidance: "Sign in again on Connections and inspect any items already created before retrying.",
+  },
   provider_error: {
     title: "External service failed",
     guidance: "Review any items listed below before retrying so you do not create duplicates.",
@@ -94,7 +121,7 @@ export function mapApiError(input: {
   const leftovers = input.leftovers ?? [];
   const stepText = input.step ? ` (${STEP_LABELS[input.step]})` : "";
   const reconnectProvider =
-    code === "reconnect_required" || code === "access_denied"
+    code === "reconnect_required" || code === "access_denied" || code === "destination_unavailable"
       ? input.step
         ? STEP_TO_PROVIDER[input.step]
         : undefined
@@ -127,6 +154,11 @@ function isApiErrorCode(code: string): code is ApiErrorCode {
     code === "provider_error" ||
     code === "provider_unavailable" ||
     code === "reconnect_required" ||
+    code === "approval_required" ||
+    code === "destination_required" ||
+    code === "destination_unavailable" ||
+    code === "provider_uncertain" ||
+    code === "session_ended" ||
     code === "unauthorized" ||
     code === "network_error" ||
     code === "unknown"

@@ -160,6 +160,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/destinations/trello/lists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Trello Lists
+         * @description Lists on open boards where the signed-in user can add cards.
+         */
+        get: operations["trello_lists_api_destinations_trello_lists_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/internal/runs/{run_id}/authorize/{operation}": {
         parameters: {
             query?: never;
@@ -180,6 +200,188 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/internal/runs/{run_id}/plans/{plan_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Agent Get Plan */
+        get: operations["agent_get_plan_api_internal_runs__run_id__plans__plan_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/internal/runs/{run_id}/plans/{plan_id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Publish Plan
+         * @description Repeated requests return the recorded execution and never write twice.
+         */
+        post: operations["publish_plan_api_internal_runs__run_id__plans__plan_id__publish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/internal/runs/{run_id}/plans/{plan_id}/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Agent Revise Plan */
+        post: operations["agent_revise_plan_api_internal_runs__run_id__plans__plan_id__revisions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/internal/runs/{run_id}/progress/whats-left": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Agent Whats Left
+         * @description The same read for the Agent, scoped by a progress run token.
+         */
+        get: operations["agent_whats_left_api_internal_runs__run_id__progress_whats_left_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/internal/runs/{run_id}/turns/{turn_id}/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Agent Create Plan
+         * @description Safe to retry: the same run and turn always return the same plan.
+         */
+        post: operations["agent_create_plan_api_internal_runs__run_id__turns__turn_id__plans_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Plans */
+        get: operations["list_plans_api_plans_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plans/{plan_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Plan */
+        get: operations["get_plan_api_plans__plan_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plans/{plan_id}/approval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Plan
+         * @description Approve exactly the revision and content the browser displayed.
+         */
+        post: operations["approve_plan_api_plans__plan_id__approval_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plans/{plan_id}/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Edit Plan */
+        post: operations["edit_plan_api_plans__plan_id__revisions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/progress/whats-left": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Browser Whats Left */
+        get: operations["browser_whats_left_api_progress_whats_left_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs": {
         parameters: {
             query?: never;
@@ -191,6 +393,23 @@ export interface paths {
         put?: never;
         /** Start Run */
         post: operations["start_run_api_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflows/scheduled-issues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Quick Schedule */
+        post: operations["quick_schedule_api_workflows_scheduled_issues_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -293,6 +512,13 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Approval */
+        Approval: {
+            /** Digest */
+            digest: string;
+            /** Revision */
+            revision: number;
+        };
         /** Calendar */
         Calendar: {
             /** Id */
@@ -369,6 +595,37 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** ExecutionFailure */
+        ExecutionFailure: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /**
+             * Step
+             * @enum {string}
+             */
+            step: "validate" | "issue" | "event" | "summary";
+        };
+        /** ExecutionItem */
+        ExecutionItem: {
+            /** External Id */
+            external_id?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "issue" | "event" | "summary";
+            /** Ref */
+            ref: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "created" | "failed" | "uncertain";
+            /** Title */
+            title: string;
+        };
         /**
          * Issue
          * @description An issue as our API presents it to callers.
@@ -401,11 +658,170 @@ export interface components {
              */
             state: "created" | "uncertain";
         };
+        /** NewPlan */
+        NewPlan: {
+            plan: components["schemas"]["PlanDraft"];
+        };
+        /** NewRevision */
+        NewRevision: {
+            /** Base Revision */
+            base_revision: number;
+            plan: components["schemas"]["PlanDraft"];
+        };
         /**
          * Operation
          * @enum {string}
          */
         Operation: "progress" | "chat" | "cancel" | "publish";
+        /**
+         * PlanDestination
+         * @description account_id = the connected provider account the approval is bound to.
+         */
+        PlanDestination: {
+            /** Account Id */
+            account_id: string | null;
+            /** Id */
+            id: string | null;
+            /** Label */
+            label: string | null;
+            provider: components["schemas"]["Provider"];
+        };
+        /**
+         * PlanDraft
+         * @description The content and chosen destinations, exactly as the approval screen shows them.
+         */
+        PlanDraft: {
+            /** Assignment Title */
+            assignment_title: string;
+            /** Events */
+            events?: components["schemas"]["PlanEvent"][];
+            /** Summary Folder */
+            summary_folder?: string | null;
+            /** Tasks */
+            tasks?: components["schemas"]["PlanTask"][];
+            /** Trello List Id */
+            trello_list_id?: string | null;
+        };
+        /** PlanErrorDetails */
+        PlanErrorDetails: {
+            /** Code */
+            code: string;
+            /** Leftovers */
+            leftovers: components["schemas"]["Leftover"][];
+            /** Message */
+            message: string;
+            /** Retryable */
+            retryable: boolean;
+            /**
+             * Step
+             * @enum {string}
+             */
+            step: "validate" | "issue" | "event" | "summary";
+        };
+        /** PlanErrorResponse */
+        PlanErrorResponse: {
+            error: components["schemas"]["PlanErrorDetails"];
+        };
+        /**
+         * PlanEvent
+         * @description One event on the user's primary Google Calendar.
+         */
+        PlanEvent: {
+            /** End */
+            end: string;
+            /** Id */
+            id: string;
+            /** Start */
+            start: string;
+            /** Title */
+            title: string;
+        };
+        /** PlanExecution */
+        PlanExecution: {
+            failure?: components["schemas"]["ExecutionFailure"] | null;
+            /** Items */
+            items: components["schemas"]["ExecutionItem"][];
+            /** Leftovers */
+            leftovers?: components["schemas"]["Leftover"][];
+            /**
+             * Plan Id
+             * Format: uuid
+             */
+            plan_id: string;
+            /** Revision */
+            revision: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "succeeded" | "failed";
+            summary?: components["schemas"]["SummaryDocument"] | null;
+        };
+        /** PlanList */
+        PlanList: {
+            /** Plans */
+            plans: components["schemas"]["PlanSummary"][];
+        };
+        /** PlanSummary */
+        PlanSummary: {
+            /** Approved */
+            approved: boolean;
+            /** Assignment Title */
+            assignment_title: string;
+            /** Execution Status */
+            execution_status: ("running" | "succeeded" | "failed") | null;
+            /**
+             * Plan Id
+             * Format: uuid
+             */
+            plan_id: string;
+            /** Revision */
+            revision: number;
+            /** Updated At */
+            updated_at: number;
+        };
+        /**
+         * PlanTask
+         * @description One Trello card. Owner and due date are carried in the card title.
+         */
+        PlanTask: {
+            /** Due Date */
+            due_date?: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Owner
+             * @default
+             */
+            owner: string;
+            /** Title */
+            title: string;
+        };
+        /** PlanView */
+        PlanView: {
+            /** Approved */
+            approved: boolean;
+            /**
+             * Author
+             * @enum {string}
+             */
+            author: "agent" | "user";
+            /** Destinations */
+            destinations: components["schemas"]["PlanDestination"][];
+            /** Digest */
+            digest: string;
+            execution: components["schemas"]["PlanExecution"] | null;
+            plan: components["schemas"]["PlanDraft"];
+            /**
+             * Plan Id
+             * Format: uuid
+             */
+            plan_id: string;
+            /** Revision */
+            revision: number;
+            /** Updated At */
+            updated_at: number;
+        };
         /**
          * Provider
          * @enum {string}
@@ -423,6 +839,36 @@ export interface components {
             status: "connected" | "disconnected" | "reconnect_required";
             /** Target Label */
             target_label: string | null;
+        };
+        /** PublishRequest */
+        PublishRequest: {
+            /** Revision */
+            revision: number;
+        };
+        /** RemainingItem */
+        RemainingItem: {
+            /** Assignment Title */
+            assignment_title: string;
+            /** Due At */
+            due_at: string;
+            /** Id */
+            id: string;
+            /** Owner */
+            owner: string | null;
+            /**
+             * Plan Id
+             * Format: uuid
+             */
+            plan_id: string;
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "trello" | "calendar";
+            /** Title */
+            title: string;
+            /** Url */
+            url: string | null;
         };
         /** RemovalConfirmation */
         RemovalConfirmation: {
@@ -489,6 +935,38 @@ export interface components {
             id: string;
             /** Markdown */
             markdown: string;
+        };
+        /** TrelloList */
+        TrelloList: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+        };
+        /** TrelloLists */
+        TrelloLists: {
+            /** Lists */
+            lists: components["schemas"]["TrelloList"][];
+        };
+        /** WhatsLeft */
+        WhatsLeft: {
+            /**
+             * Cutoff Date
+             * Format: date
+             */
+            cutoff_date: string;
+            /** Items */
+            items: components["schemas"]["RemainingItem"][];
+            /** Missing Providers */
+            missing_providers: ("trello" | "calendar")[];
+            /** Question */
+            question: string;
+            /** Summary */
+            summary: string;
+            /** Unavailable Providers */
+            unavailable_providers: ("trello" | "calendar")[];
+            /** Unconfirmed */
+            unconfirmed: components["schemas"]["RemainingItem"][];
         };
         /** WorkflowErrorDetails */
         WorkflowErrorDetails: {
@@ -866,6 +1344,44 @@ export interface operations {
             };
         };
     };
+    trello_lists_api_destinations_trello_lists_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrelloLists"];
+                };
+            };
+            /** @description Malformed JSON or unsupported event operation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     issue_run_token_api_internal_runs__run_id__authorize__operation__post: {
         parameters: {
             query?: never;
@@ -887,6 +1403,481 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Malformed JSON or unsupported event operation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    agent_get_plan_api_internal_runs__run_id__plans__plan_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanView"];
+                };
+            };
+            /** @description Malformed JSON or unsupported event operation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    publish_plan_api_internal_runs__run_id__plans__plan_id__publish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanExecution"];
+                };
+            };
+            /** @description Malformed JSON or unsupported event operation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanErrorResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanErrorResponse"];
+                };
+            };
+        };
+    };
+    agent_revise_plan_api_internal_runs__run_id__plans__plan_id__revisions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewRevision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanView"];
+                };
+            };
+            /** @description Malformed JSON or unsupported event operation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    agent_whats_left_api_internal_runs__run_id__progress_whats_left_get: {
+        parameters: {
+            query: {
+                /** @description Last day to include (YYYY-MM-DD). */
+                cutoff_date: string;
+                question?: string;
+                timezone?: string;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WhatsLeft"];
+                };
+            };
+            /** @description Malformed JSON or unsupported event operation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    agent_create_plan_api_internal_runs__run_id__turns__turn_id__plans_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPlan"];
+            };
+        };
+        responses: {
+            /** @description Saved earlier for this turn */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanView"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanView"];
+                };
+            };
+            /** @description Malformed JSON or unsupported event operation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_plans_api_plans_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanList"];
+                };
+            };
+            /** @description Malformed JSON or unsupported event operation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_plan_api_plans__plan_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanView"];
+                };
+            };
+            /** @description Malformed JSON or unsupported event operation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    approve_plan_api_plans__plan_id__approval_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Approval"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanView"];
+                };
+            };
+            /** @description Malformed JSON or unsupported event operation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanErrorResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanErrorResponse"];
+                };
+            };
+        };
+    };
+    edit_plan_api_plans__plan_id__revisions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewRevision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanView"];
+                };
+            };
+            /** @description Malformed JSON or unsupported event operation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    browser_whats_left_api_progress_whats_left_get: {
+        parameters: {
+            query: {
+                /** @description Last day to include (YYYY-MM-DD). */
+                cutoff_date: string;
+                question?: string;
+                timezone?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WhatsLeft"];
                 };
             };
             /** @description Malformed JSON or unsupported event operation */
@@ -943,6 +1934,95 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    quick_schedule_api_workflows_scheduled_issues_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** End */
+                    end: string;
+                    /** Start */
+                    start: string;
+                    /** Summary Folder */
+                    summary_folder: string;
+                    /** Title */
+                    title: string;
+                    /** Trello List Id */
+                    trello_list_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledIssue"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanErrorResponse"];
                 };
             };
         };

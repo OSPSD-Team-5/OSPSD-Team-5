@@ -46,12 +46,57 @@ export interface PlannedEvent {
   end: string;
 }
 
+export interface PlanDestination {
+  provider: ProviderId;
+  id: string | null;
+  label: string | null;
+  accountId: string | null;
+}
+
+export interface TrelloListOption {
+  id: string;
+  label: string;
+}
+
+export interface PlanListItem {
+  planId: string;
+  assignmentTitle: string;
+  revision: number;
+  approved: boolean;
+  executionStatus: "running" | "succeeded" | "failed" | null;
+  updatedAt: number;
+}
+
+export type AgentRunStatus =
+  | "idle"
+  | "working"
+  | "awaiting_input"
+  | "awaiting_approval"
+  | "interrupted"
+  | "cancelled";
+
 export interface DraftPlan {
   runId: string;
+  planId?: string | null;
+  serverRevision?: number | null;
+  serverDigest?: string | null;
+  serverApproved?: boolean;
+  trelloListId?: string | null;
+  destinations?: PlanDestination[];
   assignmentTitle: string;
   dropboxPath: string;
   tasks: PlannedTask[];
   events: PlannedEvent[];
+}
+
+export interface AgentProgress {
+  runId: string;
+  turnId: string | null;
+  status: AgentRunStatus;
+  draft: DraftPlan | null;
+  planId: string | null;
+  revision: number | null;
+  message: string | null;
 }
 
 export interface PublishedItemResult {
@@ -60,16 +105,27 @@ export interface PublishedItemResult {
   title: string;
   externalId: string | null;
   url: string | null;
-  status: "created" | "failed" | "uncertain";
+  status: "pending" | "created" | "failed" | "uncertain";
 }
 
 export interface PublishOutcome {
   revision: string;
-  status: "succeeded" | "partial_failure";
+  status: "running" | "succeeded" | "partial_failure";
   failedStep?: WorkflowStep;
+  failureCode?: string;
   items: PublishedItemResult[];
   leftovers: Leftover[];
   summaryMarkdown: string;
+}
+
+export interface PlanSnapshot {
+  draft: DraftPlan;
+  execution: PublishOutcome | null;
+}
+
+export interface QuickScheduleInput extends ScheduledIssueRequest {
+  trello_list_id?: string;
+  summary_folder?: string;
 }
 
 export interface WhatsLeftItem {
@@ -79,6 +135,8 @@ export interface WhatsLeftItem {
   dueAt: string;
   owner: string | null;
   url: string | null;
+  planId?: string;
+  assignmentTitle?: string;
 }
 
 export interface WhatsLeftResponse {
@@ -86,5 +144,7 @@ export interface WhatsLeftResponse {
   question: string;
   summary: string;
   items: WhatsLeftItem[];
+  unconfirmed: WhatsLeftItem[];
   missingProviders: ("trello" | "calendar")[];
+  unavailableProviders: ("trello" | "calendar")[];
 }

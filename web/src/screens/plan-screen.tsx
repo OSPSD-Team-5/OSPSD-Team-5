@@ -1,3 +1,4 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
   AlertTriangle,
@@ -5,6 +6,7 @@ import {
   Calendar,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   FileCode2,
   FileText,
@@ -13,21 +15,42 @@ import {
   PanelLeftOpen,
   Plus,
   RotateCcw,
+  Save,
+  Send,
   Sparkles,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
-import { useState, type ChangeEvent, type ReactNode } from "react";
+import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 
-import { approveAndPublishPlan, draftPlanFromHandout, KickoffApiError } from "@/api/client";
+import {
+  approvePlanRevision,
+  cancelAgentRun,
+  createAgentRun,
+  fetchPlan,
+  fetchTrelloLists,
+  KickoffApiError,
+  listSavedPlans,
+  pollAgentRun,
+  savePlanRevision,
+  submitAgentTurn,
+  triggerAgentPublish,
+} from "@/api/client";
 import {
   buildPreviewDraft,
   buildPreviewPublishOutcome,
   SAMPLE_HANDOUT,
   SAMPLE_MEMBERS,
 } from "@/api/preview-data";
-import type { DraftPlan, PlannedEvent, PlannedTask, PublishOutcome } from "@/api/types";
+import type {
+  AgentProgress,
+  DraftPlan,
+  PlannedEvent,
+  PlannedTask,
+  PublishOutcome,
+} from "@/api/types";
 import { useAppContext } from "@/components/app-context";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -67,7 +90,10 @@ function renderSummaryPreview(plan: DraftPlan, revision: string): string {
     `Revision: \`${revision}\``,
     "",
     "## Trello cards",
-    ...plan.tasks.map((task) => `- [ ] ${task.title} (${task.owner} · due ${task.dueDate})`),
+    ...plan.tasks.map(
+      (task) =>
+        `- [ ] ${task.title} (${task.owner || "Unassigned"} • due ${task.dueDate || "TBD"})`,
+    ),
     "",
     "## Calendar milestones",
     ...plan.events.map((event) => `- ${event.title} (${event.start} -> ${event.end})`),
@@ -132,6 +158,7 @@ interface SprintDayColumn {
 function buildSprintColumns(plan: DraftPlan): SprintDayColumn[] {
   const allDates: number[] = [];
   for (const task of plan.tasks) {
+    if (!task.dueDate) continue;
     const ms = Date.parse(`${task.dueDate}T12:00:00Z`);
     if (!Number.isNaN(ms)) allDates.push(ms);
   }
@@ -190,7 +217,21 @@ function providerName(provider: "trello" | "calendar" | "dropbox"): string {
   return "Dropbox";
 }
 
+function createTurnUuid(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "00000000-0000-4000-8000-000000000001";
+}
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
 export function PlanScreen() {
+  const queryClient = useQueryClient();
   const { previewMode, session } = useAppContext();
 
   const [handout, setHandout] = useState("");
@@ -198,29 +239,66 @@ export function PlanScreen() {
   const [membersInput, setMembersInput] = useState(SAMPLE_MEMBERS);
   const [draft, setDraft] = useState<DraftPlan | null>(null);
   const [approvedRevision, setApprovedRevision] = useState<string | null>(null);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [invalidatedByEdit, setInvalidatedByEdit] = useState(false);
   const [drafting, setDrafting] = useState(false);
+  const [savingRevision, setSavingRevision] = useState(false);
+  const [approving, setApproving] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [error, setError] = useState<MappedUiError | null>(null);
   const [outcome, setOutcome] = useState<PublishOutcome | null>(null);
+  const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const [agentProgress, setAgentProgress] = useState<AgentProgress | null>(null);
+  const [clarificationInput, setClarificationInput] = useState("");
   const [showHandoutPane, setShowHandoutPane] = useState(
     () => typeof window === "undefined" || window.innerWidth >= 1280,
   );
   const [editingHandout, setEditingHandout] = useState(false);
   const [showMarkdownPreview, setShowMarkdownPreview] = useState(false);
+  const cancelledPollRef = useRef(false);
 
   const memberOptions = parseMemberList(membersInput);
-  const currentRevision = draft ? computePlanRevision(draft) : null;
-  const isApproved = Boolean(currentRevision && approvedRevision === currentRevision);
+  const isServerPlan = Boolean(
+    !previewMode && draft?.planId && draft.serverRevision != null && draft.serverDigest,
+  );
+  const currentRevision = draft
+    ? isServerPlan
+      ? `rev-${draft.serverRevision}${hasUnsavedChanges ? " (edited)" : ""}`
+      : computePlanRevision(draft)
+    : null;
+  const isApproved = isServerPlan
+    ? Boolean(draft?.serverApproved && !hasUnsavedChanges)
+    : Boolean(currentRevision && approvedRevision === currentRevision);
 
   const trelloConn = session.connections.find((c) => c.provider === "trello");
   const calendarConn = session.connections.find((c) => c.provider === "calendar");
   const dropboxConn = session.connections.find((c) => c.provider === "dropbox");
   const missingConnections = session.connections.filter((c) => c.status !== "connected");
 
-  const trelloTarget = trelloConn?.targetLabel ?? "Selected Trello list";
-  const calendarTarget = calendarConn?.targetLabel ?? "Primary calendar";
-  const dropboxTarget = dropboxConn?.targetLabel ?? "/Apps/Kickoff";
+  const savedPlansQuery = useQuery({
+    queryKey: ["kickoff", "plans"],
+    queryFn: listSavedPlans,
+    enabled: !previewMode && session.authenticated,
+    retry: false,
+  });
+
+  const trelloListsQuery = useQuery({
+    queryKey: ["kickoff", "trello-lists"],
+    queryFn: fetchTrelloLists,
+    enabled: !previewMode && session.authenticated && trelloConn?.status === "connected",
+    retry: false,
+  });
+
+  const trelloDestinationLabel =
+    draft?.destinations?.find((dest) => dest.provider === "trello")?.label ??
+    trelloListsQuery.data?.find((item) => item.id === draft?.trelloListId)?.label ??
+    trelloConn?.targetLabel ??
+    "Selected Trello list";
+  const calendarTarget =
+    draft?.destinations?.find((dest) => dest.provider === "calendar")?.label ??
+    calendarConn?.targetLabel ??
+    "Primary calendar";
+  const dropboxTarget = draft?.dropboxPath.trim() || dropboxConn?.targetLabel || "/Apps/Kickoff";
 
   function handleFileUpload(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -244,6 +322,13 @@ export function PlanScreen() {
     setDraft((current) => {
       if (!current) return current;
       const next = updater(current);
+      if (current.planId) {
+        if (current.serverApproved) {
+          setInvalidatedByEdit(true);
+        }
+        setHasUnsavedChanges(true);
+        return { ...next, serverApproved: false };
+      }
       if (approvedRevision && computePlanRevision(next) !== approvedRevision) {
         setApprovedRevision(null);
         setInvalidatedByEdit(true);
@@ -252,7 +337,73 @@ export function PlanScreen() {
     });
   }
 
-  async function handleDraft() {
+  async function applyAgentProgress(progress: AgentProgress) {
+    setAgentProgress(progress);
+    if (progress.status === "awaiting_approval") {
+      if (progress.planId) {
+        const snapshot = await fetchPlan(progress.planId, progress.runId);
+        setDraft(snapshot.draft);
+        setOutcome(snapshot.execution);
+        setHasUnsavedChanges(false);
+        setInvalidatedByEdit(false);
+        setEditingHandout(false);
+        setShowHandoutPane(typeof window === "undefined" || window.innerWidth >= 1280);
+        void queryClient.invalidateQueries({ queryKey: ["kickoff", "plans"] });
+        return;
+      }
+      if (progress.draft) {
+        setDraft(progress.draft);
+        setOutcome(null);
+        setHasUnsavedChanges(false);
+        setInvalidatedByEdit(false);
+        setEditingHandout(false);
+        setShowHandoutPane(typeof window === "undefined" || window.innerWidth >= 1280);
+        return;
+      }
+    }
+    if (progress.status === "interrupted") {
+      setError({
+        code: "provider_unavailable",
+        title: "Drafting was interrupted",
+        guidance: "The agent run stopped before finishing. Try drafting again.",
+        retryable: true,
+        leftovers: [],
+      });
+    } else if (progress.status === "cancelled") {
+      toast.info("Drafting cancelled.");
+    }
+  }
+
+  async function pollAgentUntilSettled(
+    runId: string,
+    current: AgentProgress,
+    remaining: number,
+  ): Promise<AgentProgress> {
+    if (current.status !== "working" || cancelledPollRef.current || remaining <= 0) {
+      return current;
+    }
+    await sleepMs(1200);
+    if (cancelledPollRef.current) return current;
+    const next = await pollAgentRun(runId);
+    setAgentProgress(next);
+    return pollAgentUntilSettled(runId, next, remaining - 1);
+  }
+
+  async function pollPublishUntilSettled(
+    planId: string,
+    runId: string,
+    current: PublishOutcome,
+    remaining: number,
+  ): Promise<PublishOutcome> {
+    if (current.status !== "running" || remaining <= 0) return current;
+    await sleepMs(1200);
+    const polled = await fetchPlan(planId, runId);
+    const next = polled.execution ?? current;
+    setOutcome(next);
+    return pollPublishUntilSettled(planId, runId, next, remaining - 1);
+  }
+
+  async function handleDraft(clarification?: string) {
     if (!handout.trim()) {
       toast.error("Paste an assignment handout or try an example first.");
       return;
@@ -261,14 +412,37 @@ export function PlanScreen() {
     setOutcome(null);
     setApprovedRevision(null);
     setInvalidatedByEdit(false);
+    setHasUnsavedChanges(false);
     setDrafting(true);
+    cancelledPollRef.current = false;
+
     try {
-      const nextPlan = previewMode
-        ? buildPreviewDraft(handout, memberOptions)
-        : await draftPlanFromHandout({ handout, members: memberOptions });
-      setDraft(nextPlan);
-      setEditingHandout(false);
-      setShowHandoutPane(typeof window === "undefined" || window.innerWidth >= 1280);
+      if (previewMode) {
+        const nextPlan = buildPreviewDraft(handout, memberOptions);
+        setDraft(nextPlan);
+        setEditingHandout(false);
+        setShowHandoutPane(typeof window === "undefined" || window.innerWidth >= 1280);
+        return;
+      }
+
+      const runId = clarification && activeRunId ? activeRunId : await createAgentRun();
+      setActiveRunId(runId);
+
+      const previousTurnId =
+        clarification && agentProgress?.runId === runId ? agentProgress.turnId : null;
+      const initial = await submitAgentTurn({
+        runId,
+        turnId: createTurnUuid(),
+        previousTurnId,
+        handout,
+        members: memberOptions,
+        clarification: clarification ?? null,
+      });
+      setAgentProgress(initial);
+
+      const progress = await pollAgentUntilSettled(runId, initial, 45);
+      if (clarification) setClarificationInput("");
+      await applyAgentProgress(progress);
     } catch (err) {
       if (err instanceof KickoffApiError) {
         setError(err.uiError);
@@ -277,6 +451,112 @@ export function PlanScreen() {
       }
     } finally {
       setDrafting(false);
+    }
+  }
+
+  async function handleCancelDraft() {
+    if (!activeRunId) return;
+    cancelledPollRef.current = true;
+    try {
+      const progress = await cancelAgentRun(activeRunId);
+      setAgentProgress(progress);
+      toast.info("Cancelled drafting run.");
+    } catch (err) {
+      if (err instanceof KickoffApiError) setError(err.uiError);
+    } finally {
+      setDrafting(false);
+    }
+  }
+
+  async function handleOpenSavedPlan(planId: string) {
+    setError(null);
+    try {
+      const snapshot = await fetchPlan(planId);
+      setDraft(snapshot.draft);
+      setOutcome(snapshot.execution);
+      setHasUnsavedChanges(false);
+      setInvalidatedByEdit(false);
+      setEditingHandout(false);
+      setShowHandoutPane(false);
+    } catch (err) {
+      setError(err instanceof KickoffApiError ? err.uiError : mapApiError({ code: "unknown" }));
+    }
+  }
+
+  async function persistServerRevision(current: DraftPlan): Promise<DraftPlan> {
+    if (!current.planId || current.serverRevision == null) return current;
+    setSavingRevision(true);
+    try {
+      const snapshot = await savePlanRevision({
+        planId: current.planId,
+        baseRevision: current.serverRevision,
+        plan: current,
+      });
+      setDraft(snapshot.draft);
+      setOutcome(snapshot.execution);
+      setHasUnsavedChanges(false);
+      void queryClient.invalidateQueries({ queryKey: ["kickoff", "plans"] });
+      return snapshot.draft;
+    } finally {
+      setSavingRevision(false);
+    }
+  }
+
+  async function handleSaveChanges() {
+    if (!draft || !isServerPlan) return;
+    setError(null);
+    try {
+      const saved = await persistServerRevision(draft);
+      toast.success(`Saved revision ${saved.serverRevision}.`);
+    } catch (err) {
+      setError(err instanceof KickoffApiError ? err.uiError : mapApiError({ code: "unknown" }));
+    }
+  }
+
+  async function handleToggleApproval(checked: boolean) {
+    if (!draft || !currentRevision) return;
+    if (!isServerPlan) {
+      if (checked) {
+        setApprovedRevision(currentRevision);
+        setInvalidatedByEdit(false);
+      } else {
+        setApprovedRevision(null);
+      }
+      return;
+    }
+
+    if (!checked) {
+      setDraft((current) => (current ? { ...current, serverApproved: false } : current));
+      return;
+    }
+
+    setError(null);
+    setApproving(true);
+    try {
+      const needsDestinationRebind = (draft.destinations ?? []).some(
+        (dest) => !dest.id || !dest.label || !dest.accountId,
+      );
+      const latest =
+        hasUnsavedChanges || needsDestinationRebind ? await persistServerRevision(draft) : draft;
+
+      if (!latest.planId || latest.serverRevision == null || !latest.serverDigest) {
+        throw new KickoffApiError(mapApiError({ code: "unknown" }));
+      }
+      const approved = await approvePlanRevision({
+        planId: latest.planId,
+        revision: latest.serverRevision,
+        digest: latest.serverDigest,
+        runId: latest.runId,
+      });
+      setDraft(approved.draft);
+      setOutcome(approved.execution);
+      setHasUnsavedChanges(false);
+      setInvalidatedByEdit(false);
+      void queryClient.invalidateQueries({ queryKey: ["kickoff", "plans"] });
+    } catch (err) {
+      setError(err instanceof KickoffApiError ? err.uiError : mapApiError({ code: "unknown" }));
+    } finally {
+      setApproving(false);
     }
   }
 
@@ -343,14 +623,42 @@ export function PlanScreen() {
     setError(null);
     setPublishing(true);
     try {
-      const result = previewMode
-        ? buildPreviewPublishOutcome(draft)
-        : await approveAndPublishPlan({ plan: draft, revision: currentRevision });
-      setOutcome(result);
+      if (previewMode) {
+        const result = buildPreviewPublishOutcome(draft);
+        setOutcome(result);
+        toast.success("Published to Trello, Google Calendar, and Dropbox.");
+        return;
+      }
+
+      if (!draft.planId || draft.serverRevision == null) {
+        setError({
+          code: "approval_required",
+          title: "Plan not saved on the server yet",
+          guidance:
+            "This draft is preview-only until the Agent saved-plan writer is enabled on the backend.",
+          retryable: false,
+          leftovers: [],
+        });
+        return;
+      }
+
+      const runId = draft.runId || activeRunId || (await createAgentRun());
+      setActiveRunId(runId);
+
+      const initial = await triggerAgentPublish({
+        runId,
+        planId: draft.planId,
+        revision: draft.serverRevision,
+      });
+      setOutcome(initial);
+
+      const result = await pollPublishUntilSettled(draft.planId, runId, initial, 45);
+
+      void queryClient.invalidateQueries({ queryKey: ["kickoff", "plans"] });
       if (result.status === "succeeded") {
         toast.success("Published to Trello, Google Calendar, and Dropbox.");
-      } else {
-        toast.warning("Publish stopped early — inspect completed and uncertain items below.");
+      } else if (result.status === "partial_failure") {
+        toast.warning("Publish stopped early: inspect completed and uncertain items below.");
       }
     } catch (err) {
       if (err instanceof KickoffApiError) {
@@ -380,10 +688,14 @@ export function PlanScreen() {
   }
 
   function resetToCompose() {
+    cancelledPollRef.current = true;
     setDraft(null);
     setOutcome(null);
     setApprovedRevision(null);
+    setHasUnsavedChanges(false);
     setInvalidatedByEdit(false);
+    setAgentProgress(null);
+    setClarificationInput("");
     setError(null);
     setEditingHandout(false);
   }
@@ -485,6 +797,35 @@ export function PlanScreen() {
               ) : null}
             </div>
 
+            {agentProgress?.status === "awaiting_input" && agentProgress.message ? (
+              <div className="border-primary/30 bg-primary-surface/50 flex flex-col gap-2.5 rounded-lg border p-3.5">
+                <p className="text-foreground text-xs font-semibold">
+                  Agent needs one quick detail
+                </p>
+                <p className="text-muted-foreground text-xs leading-relaxed">
+                  {agentProgress.message}
+                </p>
+                <div className="flex gap-2">
+                  <input
+                    aria-label="Clarification answer"
+                    type="text"
+                    value={clarificationInput}
+                    onChange={(event) => setClarificationInput(event.target.value)}
+                    placeholder="Reply with the missing date or detail..."
+                    className="border-border bg-surface text-foreground focus:border-primary/50 h-8 flex-1 rounded-md border px-2.5 text-xs focus:outline-none"
+                  />
+                  <Button
+                    size="sm"
+                    disabled={drafting || !clarificationInput.trim()}
+                    onClick={() => void handleDraft(clarificationInput)}
+                  >
+                    <Send />
+                    Send
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+
             {error ? (
               <Alert tone="destructive" title={error.title} description={error.guidance} />
             ) : null}
@@ -493,14 +834,22 @@ export function PlanScreen() {
               <p className="text-muted-foreground text-xs">
                 Drafts stay private until you approve.
               </p>
-              <Button
-                onClick={() => void handleDraft()}
-                disabled={drafting || !handout.trim()}
-                size="md"
-              >
-                <Sparkles />
-                {drafting ? "Drafting..." : "Draft team plan"}
-              </Button>
+              <div className="flex items-center gap-2">
+                {drafting && activeRunId && !previewMode ? (
+                  <Button variant="ghost" size="sm" onClick={() => void handleCancelDraft()}>
+                    <X />
+                    Cancel
+                  </Button>
+                ) : null}
+                <Button
+                  onClick={() => void handleDraft()}
+                  disabled={drafting || !handout.trim()}
+                  size="md"
+                >
+                  <Sparkles />
+                  {drafting ? "Drafting..." : "Draft team plan"}
+                </Button>
+              </div>
             </div>
           </div>
         </section>
@@ -533,7 +882,9 @@ export function PlanScreen() {
                     </p>
                   </div>
                 </div>
-                <span className="text-muted-foreground font-mono text-xs">{trelloTarget}</span>
+                <span className="text-muted-foreground font-mono text-xs">
+                  {trelloDestinationLabel}
+                </span>
               </div>
 
               <div className="flex items-center justify-between gap-4 py-3.5">
@@ -564,6 +915,47 @@ export function PlanScreen() {
                 <span className="text-muted-foreground font-mono text-xs">{dropboxTarget}</span>
               </div>
             </div>
+
+            {!previewMode && (savedPlansQuery.data?.length ?? 0) > 0 ? (
+              <div className="flex flex-col gap-2">
+                <p className="text-muted-foreground text-[11px] font-semibold tracking-wide uppercase">
+                  Recent saved plans
+                </p>
+                <div className="border-border divide-border/75 divide-y border-y">
+                  {savedPlansQuery.data?.slice(0, 5).map((item) => (
+                    <div
+                      key={item.planId}
+                      className="flex items-center justify-between gap-3 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-foreground truncate text-[13px] font-medium">
+                          {item.assignmentTitle}
+                        </p>
+                        <p className="text-muted-foreground flex items-center gap-1.5 font-mono text-[11px]">
+                          <Clock className="size-3" />
+                          <span>rev-{item.revision}</span>
+                          <span>•</span>
+                          <span>
+                            {item.executionStatus
+                              ? item.executionStatus
+                              : item.approved
+                                ? "approved"
+                                : "draft"}
+                          </span>
+                        </p>
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void handleOpenSavedPlan(item.planId)}
+                      >
+                        Open
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
 
             {missingConnections.length > 0 ? (
               <div className="bg-warning-surface/70 border-warning/25 flex items-center justify-between gap-3 rounded-lg border px-4 py-3">
@@ -695,8 +1087,20 @@ export function PlanScreen() {
               {draft.assignmentTitle}
             </span>
             {outcome ? (
-              <Badge tone={outcome.status === "succeeded" ? "success" : "warning"}>
-                {outcome.status === "succeeded" ? "Published" : "Needs attention"}
+              <Badge
+                tone={
+                  outcome.status === "succeeded"
+                    ? "success"
+                    : outcome.status === "running"
+                      ? "neutral"
+                      : "warning"
+                }
+              >
+                {outcome.status === "succeeded"
+                  ? "Published"
+                  : outcome.status === "running"
+                    ? "Publishing..."
+                    : "Needs attention"}
               </Badge>
             ) : (
               <Badge tone="neutral">Draft</Badge>
@@ -748,7 +1152,9 @@ export function PlanScreen() {
                     <h1 className="text-foreground text-xl font-semibold tracking-[-0.025em]">
                       {outcome.status === "succeeded"
                         ? "Your team plan is live"
-                        : "Publish stopped before completion"}
+                        : outcome.status === "running"
+                          ? "Publishing your approved plan..."
+                          : "Publish stopped before completion"}
                     </h1>
                     <p className="text-muted-foreground mt-0.5 text-sm">
                       Approved revision{" "}
@@ -879,10 +1285,11 @@ export function PlanScreen() {
                     className="text-foreground text-[22px] font-semibold tracking-[-0.025em]"
                   />
                   <p className="text-muted-foreground text-xs">
-                    Saving to <span className="text-foreground font-medium">{trelloTarget}</span>,{" "}
+                    Saving to{" "}
+                    <span className="text-foreground font-medium">{trelloDestinationLabel}</span>,{" "}
                     <span className="text-foreground font-medium">{calendarTarget}</span>, and{" "}
                     <span className="text-foreground font-mono text-[11.5px]">
-                      {draft.dropboxPath}
+                      {draft.dropboxPath || "Choose a Dropbox folder"}
                     </span>
                   </p>
                 </div>
@@ -970,6 +1377,36 @@ export function PlanScreen() {
                         Add
                       </Button>
                     </div>
+
+                    {!previewMode && (trelloListsQuery.data?.length ?? 0) > 0 ? (
+                      <div className="border-border/75 flex items-center justify-between gap-2 border-b py-2">
+                        <label
+                          htmlFor="plan-trello-list"
+                          className="text-muted-foreground text-xs font-medium"
+                        >
+                          Target list
+                        </label>
+                        <select
+                          id="plan-trello-list"
+                          aria-label="Trello destination list"
+                          value={draft.trelloListId ?? ""}
+                          onChange={(event) =>
+                            mutateDraft((current) => ({
+                              ...current,
+                              trelloListId: event.target.value || null,
+                            }))
+                          }
+                          className="border-border bg-surface text-foreground focus:border-primary/50 h-7.5 max-w-xs rounded-md border px-2 text-xs focus:outline-none"
+                        >
+                          <option value="">Choose a Trello list...</option>
+                          {trelloListsQuery.data?.map((list) => (
+                            <option key={list.id} value={list.id}>
+                              {list.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ) : null}
 
                     <div className="divide-border/75 divide-y">
                       {draft.tasks.map((task, idx) => (
@@ -1145,7 +1582,8 @@ export function PlanScreen() {
                       <div className="bg-rail/70 border-border flex items-center gap-2 rounded-lg border px-3 py-2">
                         <FolderOpen className="text-dropbox size-3.5 shrink-0" />
                         <InlineTextInput
-                          aria-label="Dropbox summary path"
+                          aria-label="Dropbox summary folder"
+                          placeholder="/Apps/Kickoff"
                           value={draft.dropboxPath}
                           onChange={(event) =>
                             mutateDraft((current) => ({
@@ -1174,7 +1612,7 @@ export function PlanScreen() {
                 {invalidatedByEdit ? (
                   <output className="bg-warning-surface text-warning border-warning/25 inline-flex w-fit items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium">
                     <AlertTriangle className="size-3.5 shrink-0" />
-                    Plan edited — confirm again before publishing.
+                    Plan edited: confirm again before publishing.
                   </output>
                 ) : null}
 
@@ -1195,19 +1633,15 @@ export function PlanScreen() {
                     <input
                       type="checkbox"
                       checked={isApproved}
-                      onChange={(event) => {
-                        if (event.target.checked && currentRevision) {
-                          setApprovedRevision(currentRevision);
-                          setInvalidatedByEdit(false);
-                        } else {
-                          setApprovedRevision(null);
-                        }
-                      }}
+                      disabled={approving || savingRevision || publishing}
+                      onChange={(event) => void handleToggleApproval(event.target.checked)}
                       aria-label={`Approve ${draft.tasks.length} Trello tasks, ${draft.events.length} calendar events, and 1 Dropbox summary`}
                       className="accent-primary size-4 rounded"
                     />
                     <span className="text-foreground">
-                      I reviewed this plan against the handout and approve publishing{" "}
+                      {approving
+                        ? "Recording approval..."
+                        : "I reviewed this plan against the handout and approve publishing"}{" "}
                       <span className="font-medium tabular-nums">{totalPublishItems} items</span>
                     </span>
                     {currentRevision ? (
@@ -1217,14 +1651,33 @@ export function PlanScreen() {
                     ) : null}
                   </label>
 
-                  <Button
-                    onClick={() => void handlePublish()}
-                    disabled={!isApproved || publishing || missingConnections.length > 0}
-                    size="md"
-                  >
-                    <Check />
-                    {publishing ? "Publishing..." : "Publish plan"}
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    {isServerPlan && hasUnsavedChanges ? (
+                      <Button
+                        variant="outline"
+                        size="md"
+                        disabled={savingRevision || approving || publishing}
+                        onClick={() => void handleSaveChanges()}
+                      >
+                        <Save />
+                        {savingRevision ? "Saving..." : "Save changes"}
+                      </Button>
+                    ) : null}
+                    <Button
+                      onClick={() => void handlePublish()}
+                      disabled={
+                        !isApproved ||
+                        publishing ||
+                        approving ||
+                        savingRevision ||
+                        missingConnections.length > 0
+                      }
+                      size="md"
+                    >
+                      <Check />
+                      {publishing ? "Publishing..." : "Publish plan"}
+                    </Button>
+                  </div>
                 </div>
               </div>
             </div>

@@ -17,9 +17,24 @@ export function safeExternalUrl(raw: string | null | undefined): string | null {
   }
 }
 
-/** Formats an ISO timestamp into a concise human-readable date and time. */
+const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Formats an ISO timestamp or YYYY-MM-DD calendar date into a concise human-readable label.
+ * Date-only strings stay pinned to their calendar day instead of shifting across local timezones.
+ */
 export function formatDateTime(iso: string): string {
-  const date = new Date(iso);
+  const trimmed = iso.trim();
+  if (DATE_ONLY_PATTERN.test(trimmed)) {
+    const parsed = new Date(`${trimmed}T12:00:00Z`);
+    if (Number.isNaN(parsed.getTime())) return iso;
+    return new Intl.DateTimeFormat("en-US", {
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    }).format(parsed);
+  }
+  const date = new Date(trimmed);
   if (Number.isNaN(date.getTime())) return iso;
   return new Intl.DateTimeFormat(undefined, {
     month: "short",
@@ -27,6 +42,15 @@ export function formatDateTime(iso: string): string {
     hour: "numeric",
     minute: "2-digit",
   }).format(date);
+}
+
+/** Returns the browser's IANA time zone name, falling back to UTC. */
+export function getBrowserTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
 }
 
 /**

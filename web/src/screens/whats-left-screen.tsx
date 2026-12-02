@@ -15,6 +15,7 @@ import {
   cn,
   formatDateTime,
   formatDayHeading,
+  getBrowserTimeZone,
   getInitials,
   safeExternalUrl,
 } from "@/lib/utils";
@@ -46,13 +47,22 @@ export function WhatsLeftScreen() {
     question: "What's left before Tuesday?",
   });
 
+  const timezone = getBrowserTimeZone();
+
   const query = useQuery({
-    queryKey: ["kickoff", "whats-left", previewMode, submitted.cutoffDate, submitted.question],
+    queryKey: [
+      "kickoff",
+      "whats-left",
+      previewMode,
+      submitted.cutoffDate,
+      submitted.question,
+      timezone,
+    ],
     queryFn: async () => {
       if (previewMode) {
         return buildPreviewWhatsLeft(submitted.cutoffDate, submitted.question);
       }
-      return queryWhatsLeft(submitted);
+      return queryWhatsLeft({ ...submitted, timezone });
     },
     retry: false,
   });
@@ -183,10 +193,10 @@ export function WhatsLeftScreen() {
           {query.data?.missingProviders.length ? (
             <Alert
               tone="warning"
-              title="Some sources were skipped"
-              description={`Connect ${query.data.missingProviders
+              title="Some sources need reconnecting"
+              description={`Reconnect ${query.data.missingProviders
                 .map((p) => (p === "trello" ? "Trello" : "Google Calendar"))
-                .join(" and ")} for a complete view.`}
+                .join(" and ")} to include those items.`}
               action={
                 <Link
                   to="/connections"
@@ -194,6 +204,21 @@ export function WhatsLeftScreen() {
                 >
                   Open apps
                 </Link>
+              }
+            />
+          ) : null}
+
+          {query.data?.unavailableProviders.length ? (
+            <Alert
+              tone="warning"
+              title="Temporary provider issue"
+              description={`${query.data.unavailableProviders
+                .map((p) => (p === "trello" ? "Trello" : "Google Calendar"))
+                .join(" and ")} could not be read right now. Try again shortly.`}
+              action={
+                <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
+                  Retry
+                </Button>
               }
             />
           ) : null}
@@ -263,9 +288,15 @@ export function WhatsLeftScreen() {
                                   <p className="text-foreground truncate text-[13.5px] font-medium">
                                     {item.title}
                                   </p>
-                                  <p className="text-muted-foreground mt-0.5 flex items-center gap-2 text-xs">
+                                  <p className="text-muted-foreground mt-0.5 flex flex-wrap items-center gap-2 text-xs">
                                     <span>{isTrello ? "Trello card" : "Calendar event"}</span>
-                                    <span>·</span>
+                                    {item.assignmentTitle ? (
+                                      <>
+                                        <span>•</span>
+                                        <span className="truncate">{item.assignmentTitle}</span>
+                                      </>
+                                    ) : null}
+                                    <span>•</span>
                                     <span className="font-mono text-[11px] tabular-nums">
                                       {formatDateTime(item.dueAt)}
                                     </span>
@@ -310,6 +341,58 @@ export function WhatsLeftScreen() {
                   ))}
                 </div>
               )}
+
+              {query.data.unconfirmed.length > 0 ? (
+                <section aria-label="Unconfirmed tasks" className="flex flex-col gap-2">
+                  <div className="border-border flex items-center justify-between border-b pb-2">
+                    <h2 className="text-warning text-xs font-semibold tracking-wide uppercase">
+                      Could not verify in Trello ({query.data.unconfirmed.length})
+                    </h2>
+                    <span className="text-muted-foreground text-[11px]">
+                      List unreadable or over 100 open cards
+                    </span>
+                  </div>
+                  <div className="divide-border/75 divide-y">
+                    {query.data.unconfirmed.map((item) => {
+                      const safe = safeExternalUrl(item.url);
+                      return (
+                        <div
+                          key={`unconfirmed-${item.id}`}
+                          className="flex flex-wrap items-center justify-between gap-3 py-2.5"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="text-foreground truncate text-[13px] font-medium">
+                              {item.title}
+                            </p>
+                            <p className="text-muted-foreground mt-0.5 flex flex-wrap items-center gap-2 text-xs">
+                              {item.assignmentTitle ? (
+                                <>
+                                  <span className="truncate">{item.assignmentTitle}</span>
+                                  <span>•</span>
+                                </>
+                              ) : null}
+                              <span className="font-mono text-[11px] tabular-nums">
+                                {formatDateTime(item.dueAt)}
+                              </span>
+                            </p>
+                          </div>
+                          {safe ? (
+                            <a
+                              href={safe}
+                              target="_blank"
+                              rel="noreferrer noopener"
+                              className="text-primary hover:text-foreground inline-flex items-center gap-1 text-xs font-medium"
+                            >
+                              Check card
+                              <ArrowUpRight className="size-3.5" />
+                            </a>
+                          ) : null}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              ) : null}
             </div>
           ) : null}
         </div>
