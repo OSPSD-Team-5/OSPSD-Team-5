@@ -70,7 +70,10 @@ December 1: [migration delivery preparation](HW3_MIGRATION_DELIVERY.md) adds an
 allowlisted image context and strict-TLS execution guard. Follow-up removes legacy
 bootstrap grants, checks the target DB and fixes Linux type checking. Kristie
 repaired existing Neon defaults; disposable ACL regression and local API build
-passed. Application migrations and hosted release remain pending.
+passed. December 2: API/Agent/migration images were published and isolated digest
+smoke passed. Kristie applied initial migrations 001-005/040; independent Cloud
+Run runtime TLS/schema/ACL verification passed. OAuth/grant-key configuration and
+service/UI deployment remain pending; see [deployment handoff](HW3_HOSTING_DEPLOYMENT_HANDOFF.md).
 
 - Supports S1/R; owner Kristie; depends on service builds and Niriti's migration contract.
 - Done: reviewed M2 commit deploys identifiable API/agent/UI artifacts through CI,

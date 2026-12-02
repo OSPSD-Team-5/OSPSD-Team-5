@@ -42,6 +42,8 @@ jobs:
           uv run mypy scripts/prepare_hosting.py
           uv run mypy scripts/verify_hosting_routes.py
           uv run mypy scripts/verify_kickoff_workload.py
+          uv run mypy scripts/configure_kickoff_secret.py
+          uv run mypy scripts/initialize_kickoff_schema.py
           uv run mypy scripts/check_kickoff_release.py
           uv run mypy scripts/prepare_kickoff_migrations.py
           uv run mypy scripts/run_kickoff_migrations.py

@@ -2,7 +2,10 @@
 
 Kristie, Track 5. December 1, 2026. Prepared with Codex assistance.
 Status: foundation apply approved and performed; runtime deployment remains pending.
-No secret values, images, application migrations or hosted acceptance were executed.
+Remote API/Agent/migration image publication completed at candidate `715fea6`.
+Kristie applied the initial six migrations; independent runtime DB/ACL checks passed.
+No M2 API/Agent service, UI deployment or hosted acceptance has been completed.
+Secret version readiness is checked separately below; values never enter this document.
 
 ## Verified current state
 
@@ -94,7 +97,8 @@ Runtime identities: `team5-agent-verify` and `team5-api-verify`; builder identit
 `team5-build-verify` (all in `ospsd-team5.iam.gserviceaccount.com`).
 Agent numeric subject: `113071899536238690531`.
 The repositories are `team5-kickoff-agent-verify` and
-`team5-kickoff-api-verify` in `us-central1`. All eight secret containers are empty. For subsequent plans use
+`team5-kickoff-api-verify` in `us-central1`. The eight secret containers were initially empty; the operator has now uploaded
+`DATABASE_URL` version `1`. OAuth client values and the grant key remain pending. For subsequent plans use
 the existing operator ADC/permissions. If ADC is unavailable, the operator must authenticate
 with `gcloud auth application-default login`; do not send credential files/tokens.
 These commands initialize separate state prefixes and **plan**, not apply:
@@ -153,15 +157,20 @@ gcloud builds submit --no-source --project=ospsd-team5 --config=cloudbuild/kicko
 
 The operator needs Cloud Build submission and act-as permission on the dedicated
 builder; no service-account key is downloaded. Record Cloud Build ID and resulting
-registry digests. This configuration is prepared/tested offline but **not yet run**.
+registry digests. This configuration ran successfully as build
+`fb88f2f1-432c-4dbe-bd40-b1d2b6a7b4e8` for
+`715fea6b9590a265a046668e9f217410f9b790fb`. Matching GitHub Checks,
+including the container-images job, passed before submission.
+See `docs/evidence/HW3_M2_IMAGE_BUILD_715fea6.json` for all three immutable
+image references. Image publication does not establish deployed acceptance.
 Do not run the publication command before reviewing the foundations and source.
 References: [custom build identity](https://docs.cloud.google.com/build/docs/securing-builds/configure-user-specified-service-accounts),
 [build configuration](https://docs.cloud.google.com/build/docs/build-config-file-schema).
 
 Apply the selected migration set only after its compatibility/recovery review.
 Current merged source has 001-005 and 040; #72 adds 006. The runner sorts by file
-name; schema-count inspection is not compatibility proof. No production app
-migrations were performed here. See `HW3_MIGRATION_DELIVERY.md`.
+name; schema-count inspection is not compatibility proof. The initial test DB set was subsequently applied by Kristie and verified below;
+additional Track 2 migrations still require a coordinated review. See `HW3_MIGRATION_DELIVERY.md`.
 `.gitattributes` pins migration SQL to LF because the runner hashes raw bytes.
 The current checkout's physical SQL line endings were normalized without SQL
 content edits; Windows CRLF must not produce different recorded checksums than
@@ -199,3 +208,158 @@ first hosted probe. #75's real-model support is not part of this acceptance.
 
 This handoff does not claim a live URL, deployed revision, completed product
 scenario or launch readiness.
+
+
+## Secure runtime configuration handoff
+
+Metadata inspection found no enabled versions for all eight dedicated secrets
+before operator entry. This is a version inventory, not validation of OAuth apps.
+Kristie has requested Google Web OAuth, Dropbox/Trello app availability, scopes,
+test-user eligibility, exact callback registration and the persistent grant key
+from Jim. Do not substitute the old CLI Google client or Trello user token for
+these application client IDs/secrets. Do not replace an existing ciphertext key.
+
+The helper initializes exactly one **empty** dedicated runtime secret, never a
+migration-owner connection. Default mode only lists version metadata. Upload
+prompts locally with hidden input, streams the value to gcloud stdin and prints
+only the secret/version reference. It does not use command-line secret values,
+temporary plaintext files, Terraform or a DB connection. All version history,
+including disabled/destroyed versions, blocks initialization; coordinate any
+intentional update separately. It never reads existing secret contents.
+
+For the existing verified pooled `kickoff_runtime` URL:
+
+```powershell
+uv run --no-sync python -m scripts.configure_kickoff_secret --secret DATABASE_URL --upload
+$LASTEXITCODE
+```
+
+Use the `kickoff` database on the pooled Neon hostname, not owner/direct access.
+Keep `sslmode=verify-full` and `channel_binding=require`; the helper replaces the
+Windows `sslrootcert` with the pinned API image's certifi path:
+`/service/.venv/lib/python3.14/site-packages/certifi/cacert.pem`.
+If present, `connect_timeout` must be five seconds. No TLS downgrade or arbitrary
+connection parameter is accepted. This does not independently verify DB identity
+or the deployed connection; actual app connectivity remains an acceptance check.
+
+Once Jim confirms the apps/key, run the same command separately with each name:
+`KICKOFF_GOOGLE_CLIENT_ID`, `KICKOFF_GOOGLE_CLIENT_SECRET`,
+`KICKOFF_DROPBOX_CLIENT_ID`, `KICKOFF_DROPBOX_CLIENT_SECRET`,
+`KICKOFF_TRELLO_CLIENT_ID`, `KICKOFF_TRELLO_CLIENT_SECRET`, `KICKOFF_GRANT_KEY`.
+Paste only the matching value at each hidden prompt. The grant key must be the
+agreed Fernet key, not an arbitrary password. Record returned numeric versions
+in protected deployment inputs; never send secret values in a review/chat.
+If an upload fails, inspect version metadata before retrying: the server might
+have committed a version despite a lost response. A successful upload is not a
+successful OAuth login or provider connection.
+
+Remaining deployment gates: reviewed migration set/recovery point and owner-only
+execution; actual runtime secret versions; private API creation and its canonical
+URI; Agent identity/audience binding; reviewed browser access; merged/validated UI
+and final application routes; same-origin browser/OAuth/CSRF/logout/isolation tests.
+Full saved-plan publication/S2 still needs Track 2/4 integration. Until these pass,
+bundle 2 is not complete and bundle 3 measurements cannot be the only remaining work.
+
+
+If local URL preparation fails, use the non-network diagnostic mode before any retry:
+
+```powershell
+uv run --no-sync python -m scripts.configure_kickoff_secret --secret DATABASE_URL --diagnose
+$LASTEXITCODE
+```
+
+It prompts for the same URL and returns boolean checks only: role/database/host,
+TLS options and supported URL shape. It never prints the URL, host, password,
+query values or CA path, and performs no cloud/DB action. After a failed upload,
+inspect secret version metadata first; do not assume that a lost response means
+no version was created. In the initial operator attempt, subsequent metadata
+inspection showed no DB secret versions. Local boolean-only diagnosis identified
+`verify_full=false` with the other checks passing. The operator was instructed
+to change only the URL sslmode to `verify-full` before retrying initialization;
+no TLS downgrade was accepted. The corrected upload then succeeded as
+`team5-kickoff-api-verify-database-url` version `1`. This registers configuration
+only; Linux DB connectivity is checked separately.
+
+Firebase CLI independently confirmed site `ospsd-team5` and its canonical
+`https://ospsd-team5.web.app` URL. Project log-sink inventory contains only
+`_Default` and `_Required`; no additional project sink was observed. This does
+not audit inherited organization sinks. M1 services remain the only running
+services at this checkpoint. The local C: drive has about 0.1 GB free, so builds
+continue remotely; do not run local Docker image builds.
+
+
+Published API/Agent/migration digest smoke also passed in Cloud Build
+`79321c0e-a51c-47fe-bdcd-19335917dc11`: API/Agent health/readiness and anonymous
+rejection, the expected Linux CA bundle path/loadability, migration imports/files,
+and default migration execution refusal. Each runtime container used Docker
+`--network none`, without runtime credentials. The image evidence file records
+this separately from image publication and hosted acceptance.
+
+
+Runtime DB preflight completed on December 2 (Eastern), execution
+`team5-kickoff-db-check-715fea6-ctkcm`, using the published API digest, API runtime
+identity and DB secret version 1. It used one task, no retries, a 60-second task
+limit, a five-second connection timeout and read-only transaction/queries. Strict
+client TLS, verify-full, required channel binding, expected database/runtime role
+and restricted role flags all passed. Core application tables `kickoff_accounts`,
+`kickoff_sessions` and `kickoff_agent_progress` were absent at this pre-initialization checkpoint. Initial migration was
+subsequently applied and the post-migration checks are recorded below. No user rows were read and no DDL/data changes were performed.
+The one-off Job definition is retained for audit and is not a public API service
+or scheduled workload. Its execution/spec remain inspectable in Cloud Run.
+See `docs/evidence/HW3_M2_RUNTIME_DB_715fea6.json`. The job representation follows
+Google's [Cloud Run Job schema](https://docs.cloud.google.com/run/docs/reference/yaml/v1#cloud-run-job-yaml).
+
+Current next gate: obtain Jim's confirmed OAuth app settings and existing/agreed
+grant key, then deploy the services and integrate the real UI. The current initial
+schema is ready; any new Track 2 migration requires its own compatibility review.
+The DB secret no longer blocks preparation; schema initialization was subsequently reported successful; seven other
+runtime secrets still block a functional service, and runtime schema verification
+is recorded separately below. Do not mark bundle 2 complete.
+
+
+### Initial schema on the empty test database
+
+`scripts/initialize_kickoff_schema.py` is an operator-side Windows-compatible
+wrapper for the existing migration runner, not a replacement SQL implementation.
+The initial set is exactly 001-005 plus 040. It compares the migration SQL,
+upstream runner and strict-TLS guard with the selected published commit before
+prompting. SQL bytes must match exactly; Python CRLF/LF is normalized solely for
+cross-platform source comparison, without changing the SQL ledger checksums.
+A changed migration set or source fails before any credential prompt/DB contact.
+
+The Direct owner URL is prompted and held only in the one-off Python process.
+The existing protected ASCII CA context and `protected_url` keep verify-full and
+required channel binding. A read-only owner preflight confirms the target/role,
+public CREATE authority and **zero public tables**; any existing table aborts.
+It then calls the upstream transaction/checksum runner once. This is initial
+setup only, not a general upgrade/recovery tool, and should not be rerun after
+success or an unknown outcome. The operator must keep sslmode=verify-full in the
+Direct URL too. Runtime pooled credentials are rejected.
+
+Offline source comparison passed for published commit
+`715fea6b9590a265a046668e9f217410f9b790fb`. To execute the prepared initial set:
+
+```powershell
+uv run --no-sync python -m scripts.initialize_kickoff_schema --commit 715fea6b9590a265a046668e9f217410f9b790fb --execute
+$LASTEXITCODE
+```
+
+This performs real schema/privilege changes, unlike the read-only Cloud Run DB
+probe. This local operator process is the practical alternative to local Docker
+on the space-limited Windows host; the published migration image remains
+available for a separately authorized cloud owner job. Neither path gives the
+owner URL to the API/Agent. Kristie reported successful application of all six migrations with matching
+checksums. Separate post-migration runtime-role execution
+`team5-kickoff-db-check-715fea6-t5l8c` passed;
+no owner connection was persisted or uploaded.
+Future Track 2 migration 006 requires a new coordinated set/compatibility review.
+
+
+Post-migration runtime verification confirmed all three core tables, accounts
+SELECT/INSERT, column-scoped deletion-request UPDATE, and denial of accounts
+DELETE/table-wide UPDATE, public CREATE and migration-ledger SELECT. Strict TLS
+and restricted runtime-role checks still passed. This is independent read-only
+DB metadata/ACL verification, not a browser/API workflow or OAuth success.
+DB URL version 1 and the initial six migrations are ready for the current
+published source. Outstanding service startup configuration is the seven OAuth
+application/grant-key secrets. No M2 API/Agent service or UI has been deployed.

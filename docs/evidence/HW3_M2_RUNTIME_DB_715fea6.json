@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "candidate_commit": "715fea6b9590a265a046668e9f217410f9b790fb",
+  "scope": "Runtime DB preparation; not browser OAuth, application workflow or launch acceptance",
+  "initial_preflight": {
+    "schema_version": 1,
+    "result": "passed",
+    "scope": "Linux runtime connection and metadata only; not application readiness or migration acceptance",
+    "candidate_commit": "715fea6b9590a265a046668e9f217410f9b790fb",
+    "image": "us-central1-docker.pkg.dev/ospsd-team5/team5-kickoff-api-verify/api@sha256:6d4341ecf60e907a47c867c2cf550d81aac3fa48b4f84e867bf856a45bc50d4d",
+    "project": "ospsd-team5",
+    "region": "us-central1",
+    "job": "team5-kickoff-db-check-715fea6",
+    "execution": "team5-kickoff-db-check-715fea6-ctkcm",
+    "execution_url": "https://console.cloud.google.com/run/jobs/executions/details/us-central1/team5-kickoff-db-check-715fea6-ctkcm?project=443712114053",
+    "completed_utc": "2026-12-02T05:15:16.678665Z",
+    "result_logged_utc": "2026-12-02T05:15:12.965987Z",
+    "runtime_identity": "team5-api-verify@ospsd-team5.iam.gserviceaccount.com",
+    "database_secret_reference": "projects/ospsd-team5/secrets/team5-kickoff-api-verify-database-url/versions/1",
+    "probe_source_sha256": "68ea43ec363d7a5ac844521fbaa6ec4ac724c2009daa62e597b4bcef68405722",
+    "checks": {
+      "cannot_bypass_rls": true,
+      "cannot_create_database": true,
+      "cannot_create_role": true,
+      "cannot_replicate": true,
+      "channel_binding_required": true,
+      "client_tls_enabled": true,
+      "database_matches": true,
+      "not_superuser": true,
+      "runtime_role_matches": true,
+      "verify_full": true
+    },
+    "application_tables": {
+      "accounts": false,
+      "agent_progress": false,
+      "sessions": false
+    },
+    "writes_performed": false,
+    "automatic_retries": 0,
+    "migration_executed": false
+  },
+  "schema_initialization": {
+    "result": "passed",
+    "provenance": "Operator-reported JSON from Kristie in this chat",
+    "execution_environment": "Local Windows Python; protected Direct owner connection; existing upstream transaction/checksum runner",
+    "source_commit": "715fea6b9590a265a046668e9f217410f9b790fb",
+    "applied": [
+      "001_kickoff_auth.sql",
+      "002_kickoff_connections.sql",
+      "003_kickoff_run_access.sql",
+      "004_kickoff_rate_limits.sql",
+      "005_kickoff_deletion_requests.sql",
+      "040_kickoff_agent_progress.sql"
+    ],
+    "migration_checksums": {
+      "001_kickoff_auth.sql": "6f77751fdc393b12d0ac9db3be53b94af4d01509eed4ff589ac78ae0d94b985f",
+      "002_kickoff_connections.sql": "5f8bfecf18d32ce2fa72176465b3cb8f02ce6c1085de614680638b6f1fe8becd",
+      "003_kickoff_run_access.sql": "c01fd06f587f6d1150b5c6938e14a103e3e9127d95b5bfd3bf8035fb0b271064",
+      "004_kickoff_rate_limits.sql": "250287e52e70ed1a8fcee1cbe3acb3271c69cae6bc7d628f46939d162cb112cd",
+      "005_kickoff_deletion_requests.sql": "37fbefe965f6c6f57b3979e418fdf67932b9ef9df7513bb17aa8662c76ed7d26",
+      "040_kickoff_agent_progress.sql": "4878f29d997961f2f42319f0b83f63da6cc44a84e3f46ad3e0535c624662157c"
+    },
+    "writes_performed": true,
+    "owner_connection_persisted": false
+  },
+  "post_migration_verification": {
+    "result": "passed",
+    "provenance": "Independent Cloud Run execution and structured stdout log",
+    "execution": "team5-kickoff-db-check-715fea6-t5l8c",
+    "execution_url": "https://console.cloud.google.com/run/jobs/executions/details/us-central1/team5-kickoff-db-check-715fea6-t5l8c?project=443712114053",
+    "completed_utc": "2026-12-02T05:27:12.736007Z",
+    "result_logged_utc": "2026-12-02T05:27:06.993713Z",
+    "database_secret_version": "1",
+    "probe_source_sha256": "025a62167618e3c157930fd680339ec499a249ce8e81d9d301dcd21637cea9de",
+    "checks": {
+      "accounts_delete_denied": true,
+      "accounts_insert": true,
+      "accounts_select": true,
+      "accounts_table_update_denied": true,
+      "cannot_bypass_rls": true,
+      "cannot_create_database": true,
+      "cannot_create_role": true,
+      "cannot_replicate": true,
+      "channel_binding_required": true,
+      "client_tls_enabled": true,
+      "core_tables_present": true,
+      "database_matches": true,
+      "deletion_request_column_update": true,
+      "migration_ledger_read_denied": true,
+      "not_superuser": true,
+      "public_create_denied": true,
+      "runtime_role_matches": true,
+      "verify_full": true
+    },
+    "application_tables": {
+      "accounts": true,
+      "agent_progress": true,
+      "sessions": true
+    },
+    "writes_performed": false,
+    "automatic_retries": 0
+  }
+}
