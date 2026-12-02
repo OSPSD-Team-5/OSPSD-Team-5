@@ -1,4 +1,4 @@
-"""Responses API contract checks with a controlled HTTP transport."""
+"""Gemini API contract checks with a controlled HTTP transport."""
 
 import asyncio
 import json
@@ -7,12 +7,7 @@ from uuid import uuid4
 import httpx
 import pytest
 
-from agent.openai_model import (
-    INSTRUCTIONS,
-    MAX_OUTPUT_TOKENS,
-    RESPONSES_URL,
-    OpenAIDraftModel,
-)
+from agent.gemini_model import INSTRUCTIONS, MAX_OUTPUT_TOKENS, GeminiDraftModel
 from app.kickoff_agent_contracts import (
     ClarificationNeeded,
     DraftReady,
@@ -32,21 +27,26 @@ DRAFT = {
 
 
 def completed(payload: object) -> dict[str, object]:
+    reply = json.dumps(payload)
     return {
-        "status": "completed",
-        "output": [
-            {"type": "reasoning"},
+        "candidates": [
             {
-                "type": "message",
-                "role": "assistant",
-                "content": [{"type": "output_text", "text": json.dumps(payload)}],
+                "finishReason": "STOP",
+                "content": {
+                    "role": "model",
+                    "parts": [
+                        {"thought": True, "text": "Internal reasoning"},
+                        {"text": reply[:10]},
+                        {"text": reply[10:]},
+                    ],
+                },
             },
         ],
     }
 
 
 def draft(handler: httpx.MockTransport, turn: Turn | None = None) -> TurnResult:
-    model = OpenAIDraftModel("test-model", "synthetic-key", transport=handler)
+    model = GeminiDraftModel("test-model", "synthetic-key", transport=handler)
     return asyncio.run(model.draft(turn or Turn(turn_id=uuid4(), handout=HANDOUT)))
 
 
@@ -59,25 +59,30 @@ def test_draft_uses_strict_schema_and_sends_only_source_fields() -> None:
     )
 
     def handle(request: httpx.Request) -> httpx.Response:
-        assert request.method == "POST" and request.url == httpx.URL(RESPONSES_URL)
-        assert request.headers["authorization"] == "Bearer synthetic-key"
+        assert request.method == "POST"
+        assert str(request.url) == (
+            "https://generativelanguage.googleapis.com/v1beta/models/test-model:generateContent"
+        )
+        assert request.headers["x-goog-api-key"] == "synthetic-key"
         payload = json.loads(request.content)
-        assert payload["model"] == "test-model"
-        assert payload["instructions"] == INSTRUCTIONS and HANDOUT not in INSTRUCTIONS
-        assert payload["store"] is False and "tools" not in payload
-        assert payload["max_output_tokens"] == MAX_OUTPUT_TOKENS
-        assert payload["input"][0]["role"] == "user"
-        assert json.loads(payload["input"][0]["content"]) == {
+        assert payload["systemInstruction"] == {"parts": [{"text": INSTRUCTIONS}]}
+        assert HANDOUT not in INSTRUCTIONS and "tools" not in payload
+        assert len(payload["contents"]) == 1
+        assert payload["contents"][0]["role"] == "user"
+        assert json.loads(payload["contents"][0]["parts"][0]["text"]) == {
             "handout": HANDOUT,
             "members": ["Alex"],
             "clarification": "Alex owns the outline.",
         }
         assert set(request.headers).isdisjoint(
-            {"cookie", "x-csrf-token", "x-kickoff-run-token"}
+            {"authorization", "cookie", "x-csrf-token", "x-kickoff-run-token"}
         )
-        schema = payload["text"]["format"]
-        assert schema["type"] == "json_schema" and schema["strict"] is True
-        assert schema["schema"]["required"] == ["draft", "question"]
+        config = payload["generationConfig"]
+        assert config["responseMimeType"] == "application/json"
+        assert config["candidateCount"] == 1
+        assert config["maxOutputTokens"] == MAX_OUTPUT_TOKENS
+        assert config["responseJsonSchema"]["required"] == ["draft", "question"]
+        assert config["responseJsonSchema"]["additionalProperties"] is False
         return httpx.Response(200, json=completed({"draft": DRAFT, "question": None}))
 
     result = draft(httpx.MockTransport(handle), turn)
@@ -154,34 +159,56 @@ def test_rejects_unsupplied_owner() -> None:
     assert isinstance(result, TurnInterrupted)
 
 
-def test_provider_error_and_incomplete_result_are_safe() -> None:
-    for status, body in (
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
         (429, {"error": "private diagnostic"}),
-        (200, {"status": "incomplete", "output": []}),
-    ):
-        result = draft(httpx.MockTransport(lambda _: httpx.Response(status, json=body)))
-        assert isinstance(result, TurnInterrupted)
+        (200, {"candidates": []}),
+        (
+            200,
+            {
+                "candidates": [
+                    {
+                        "finishReason": "MAX_TOKENS",
+                        "content": {
+                            "parts": [
+                                {
+                                    "text": json.dumps(
+                                        {"draft": None, "question": "When?"}
+                                    )
+                                }
+                            ]
+                        },
+                    }
+                ]
+            },
+        ),
+    ],
+)
+def test_provider_error_and_incomplete_result_are_safe(
+    status: int, body: object
+) -> None:
+    result = draft(httpx.MockTransport(lambda _: httpx.Response(status, json=body)))
+    assert isinstance(result, TurnInterrupted)
 
 
-def test_provider_refusal_uses_a_local_message() -> None:
-    result = draft(
-        httpx.MockTransport(
-            lambda _: httpx.Response(
-                200,
-                json={
-                    "status": "completed",
-                    "output": [
-                        {
-                            "type": "message",
-                            "role": "assistant",
-                            "content": [
-                                {"type": "refusal", "refusal": "private provider text"}
-                            ],
-                        }
-                    ],
-                },
-            )
-        )
-    )
+@pytest.mark.parametrize(
+    "body",
+    [
+        {
+            "promptFeedback": {
+                "blockReason": "PROHIBITED_CONTENT",
+                "blockReasonMessage": "private provider text",
+            }
+        },
+        {
+            "candidates": [
+                {"finishReason": "SAFETY", "finishMessage": "private provider text"}
+            ]
+        },
+    ],
+)
+def test_provider_block_uses_a_local_message(body: object) -> None:
+    result = draft(httpx.MockTransport(lambda _: httpx.Response(200, json=body)))
     assert isinstance(result, ClarificationNeeded)
     assert "private provider text" not in result.message

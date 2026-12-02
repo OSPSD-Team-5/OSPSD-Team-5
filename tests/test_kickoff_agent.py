@@ -18,8 +18,8 @@ from sqlalchemy import text
 
 from agent import main
 from agent.api import KickoffAPI, get_api
+from agent.gemini_model import GeminiDraftModel
 from agent.model import ScriptedModel
-from agent.openai_model import OpenAIDraftModel
 from agent.plan_adapter import CreatePlan, get_plan_writer
 from app import kickoff_limits, kickoff_run_access
 from app.kickoff_agent_contracts import PlanReference, Turn, TurnResult
@@ -79,18 +79,20 @@ def test_ready_rejects_unusable_api_origins(
     assert agent_client.get("/ready").status_code == 503
 
 
-def test_openai_draft_uses_existing_progress_store(
+def test_gemini_draft_uses_existing_progress_store(
     agent_client: TestClient, google: GoogleStub, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("KICKOFF_MODEL_BACKEND", "openai")
+    monkeypatch.setenv("KICKOFF_MODEL_BACKEND", "gemini")
     monkeypatch.delenv("KICKOFF_MODEL_NAME", raising=False)
     monkeypatch.delenv("KICKOFF_MODEL_API_KEY", raising=False)
     assert agent_client.get("/ready").status_code == 503
-    monkeypatch.setenv("KICKOFF_MODEL_NAME", "test-model")
     monkeypatch.setenv("KICKOFF_MODEL_API_KEY", "synthetic-key")
+    monkeypatch.setenv("KICKOFF_MODEL_NAME", "../test-model")
+    assert agent_client.get("/ready").status_code == 503
+    monkeypatch.setenv("KICKOFF_MODEL_NAME", "test-model")
 
     def handle(request: httpx.Request) -> httpx.Response:
-        assert json.loads(request.content)["model"] == "test-model"
+        assert request.url.path.endswith("/test-model:generateContent")
         answer = {
             "draft": {
                 "assignment_title": "Homework",
@@ -104,14 +106,13 @@ def test_openai_draft_uses_existing_progress_store(
         return httpx.Response(
             200,
             json={
-                "status": "completed",
-                "output": [
+                "candidates": [
                     {
-                        "type": "message",
-                        "role": "assistant",
-                        "content": [
-                            {"type": "output_text", "text": json.dumps(answer)}
-                        ],
+                        "finishReason": "STOP",
+                        "content": {
+                            "role": "model",
+                            "parts": [{"text": json.dumps(answer)}],
+                        },
                     }
                 ],
             },
@@ -120,8 +121,8 @@ def test_openai_draft_uses_existing_progress_store(
     transport = httpx.MockTransport(handle)
     monkeypatch.setattr(
         main,
-        "OpenAIDraftModel",
-        lambda name, key: OpenAIDraftModel(name, key, transport=transport),
+        "GeminiDraftModel",
+        lambda name, key: GeminiDraftModel(name, key, transport=transport),
     )
     assert agent_client.get("/ready").status_code == 204
     _, headers, path = start(google)
