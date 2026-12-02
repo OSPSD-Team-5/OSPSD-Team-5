@@ -12,10 +12,9 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 
 import httpx
-from calendar_contract import CalendarService
 from google.oauth2.credentials import Credentials
 from pydantic import BaseModel
-from team5_calendar import create_calendar_service
+from team5_calendar import UpcomingCalendarService, create_calendar_service
 from team_4_issue_tracker_trello import TrelloIssueProvider
 
 from app.kickoff_grants import ProviderAccess, get_connection, report_revoked
@@ -136,7 +135,7 @@ def issue_provider(
     )
 
 
-def calendar_service(store: SessionStore, owner: str) -> CalendarService:
+def calendar_service(store: SessionStore, owner: str) -> UpcomingCalendarService:
     access = get_connection(store, owner, Provider.CALENDAR)
     credentials = Credentials(
         token=access.access,

@@ -20,10 +20,12 @@ those routes over its authenticated backend connection.
 | Browser | `POST /api/plans/{plan_id}/approval` | session + CSRF | `PlanView`. Body `{revision, digest}` from the `PlanView` on screen |
 | Browser | `GET /api/destinations/trello/lists` | session | `TrelloLists`: `{id, label}` for open lists where the user can add cards |
 | Browser | `POST /api/workflows/scheduled-issues` | session + CSRF | Quick schedule. M1 body plus `trello_list_id` and `summary_folder`; `201` M1 `ScheduledIssue` response |
+| Browser | `GET /api/progress/whats-left?cutoff_date=YYYY-MM-DD` | session | `WhatsLeft`. Optional `question` (echoed) and `timezone` (IANA, default `UTC`) |
 | Agent | `POST /api/internal/runs/{run_id}/turns/{turn_id}/plans` | `chat` run token | `201 PlanView`. Body `{plan}`. Safe to retry: the same run and turn return the saved plan with `200` |
 | Agent | `POST /api/internal/runs/{run_id}/plans/{plan_id}/revisions` | `chat` run token | `201 PlanView`. Body `{base_revision, plan}` |
 | Agent | `GET /api/internal/runs/{run_id}/plans/{plan_id}` | `progress` run token | `PlanView` |
 | Agent | `POST /api/internal/runs/{run_id}/plans/{plan_id}/publish` | `publish` run token | `PlanExecution`. Body `{revision}` |
+| Agent | `GET /api/internal/runs/{run_id}/progress/whats-left` | `progress` run token | `WhatsLeft`, same parameters as the browser route |
 
 The Agent obtains each run token from
 `POST /api/internal/runs/{run_id}/authorize/{operation}` as described in
@@ -126,8 +128,44 @@ The body is M1's `{title, start, end}` plus `trello_list_id` (from
 `GET /api/destinations/trello/lists`) and `summary_folder`. Like M1 it returns
 `201`. The session (`401`) and CSRF token (`403`) are checked before the body is
 validated (`400`/`422`). It keeps M1's order, compensation and
-`step`/`leftovers` errors. Before writing, it returns the `409`/`503` errors above. M1's `/workflows/scheduled-issues` is unchanged and
-remains disabled in Kickoff mode.
+`step`/`leftovers` errors. Before writing, it returns the `409`/`503` errors
+above. M1's `/workflows/scheduled-issues` is unchanged and remains disabled in
+Kickoff mode.
+
+## What's left before a date
+
+`GET /api/progress/whats-left` answers Scenario 2 from the user's published
+plans. It only reads.
+
+- **Trello tasks:** cards created by a published plan whose due date is on or
+  before `cutoff_date`, including overdue ones, and that are still open in their
+  own approved list. Each card is checked only against its plan's list. A card
+  moved to another list or archived counts as done. Tasks without a due date are
+  left out.
+  Owner and due date come from the approved plan, because the issue-tracker
+  contract stores only a title.
+- **Calendar events:** events created by a published plan that start between
+  now and the end of `cutoff_date` in `timezone`, read with `list_upcoming` so
+  a rescheduled event shows its current time. Other events on the user's
+  calendar are left out.
+- Each item has `id`, `provider`, `title`, `due_at` (a date for tasks, an
+  RFC 3339 start for events), `owner`, `url` (Trello card link or null),
+  `plan_id` and `assignment_title`. Items are sorted by time: an event by its
+  start instant in UTC, a task by the start of its due day in `timezone`.
+- `summary` is a short sentence such as "2 tasks and 1 event left before Dec 6."
+- `missing_providers`: Trello or Calendar needs reconnecting. The summary asks
+  the user to reconnect.
+- `unavailable_providers`: a read failed for now (an outage, a rate limit, or one
+  Trello list that cannot be read). The summary says to try again shortly, not
+  to reconnect.
+- `unconfirmed`: tasks due by the cutoff whose open status could not be checked,
+  in the same item shape. This covers a list that failed to read, and a card not
+  found in a list that returned a full page (100 open cards, the issue-tracker
+  contract's limit), where it may be open further down. Other lists' results
+  are still returned.
+
+`cutoff_date` must be within a year of today in `timezone`. An unknown
+`timezone` returns `422`.
 
 ## Storage, deletion and limits
 
@@ -146,16 +184,20 @@ Known limits in this revision:
   it from the recorded items before changing it by hand.
 - Card owner and due date are only in the card title, until the issue-tracker
   contract has fields for them.
-- The "What's left before [date]?" read (`/api/progress/whats-left`) comes in the
-  next Track 2 change.
+- What's left only includes items created through Kickoff plans, and checks at
+  most 100 open cards per Trello list.
 
 ## Verification
 
-`uv run pytest -q tests/test_kickoff_plans.py tests/test_kickoff_quick_schedule.py`
+`uv run pytest -q tests/test_kickoff_plans.py tests/test_kickoff_quick_schedule.py tests/test_kickoff_progress.py`
 covers drafting, retried drafting, approval binding, edits that require
 re-approval, two users, approval bound to one session (logout and a second
 browser), Agent-shaped drafts without due dates or folders, reconnect before any
 write, a changed account before and during publishing, a removed list, session
 end mid-publish, partial failure leftovers, duplicate publish, plans surviving
-logout, Trello list filtering and `401` handling, quick schedule auth order, and
-per-user provider construction that ignores the shared `TRELLO_*` settings. Provider calls are simulated.
+logout, Trello list filtering and `401` handling, quick schedule auth order,
+per-user provider construction that ignores the shared `TRELLO_*` settings, and
+what's left (cutoff, closed cards, other users, reconnect versus outage, a card
+moved between two plans' lists, one failing list, a full page of cards, undated
+tasks, mixed time zone offsets, the cutoff limit in the user's time zone, the
+Agent route). Provider calls are simulated.

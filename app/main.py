@@ -35,6 +35,7 @@ from app.kickoff_auth import router as kickoff_auth_router
 from app.kickoff_connections import router as connections_router
 from app.kickoff_plans import PlanError, plan_error_handler
 from app.kickoff_plans import router as plans_router
+from app.kickoff_progress import router as progress_router
 from app.kickoff_publish import router as publish_router
 from app.kickoff_quick_schedule import router as quick_schedule_router
 from app.kickoff_run_access import router as run_access_router
@@ -245,5 +246,6 @@ app.include_router(connections_router)
 app.include_router(run_access_router)
 app.include_router(agent_progress_router)
 app.include_router(plans_router)
+app.include_router(progress_router)
 app.include_router(publish_router)
 app.include_router(quick_schedule_router)
