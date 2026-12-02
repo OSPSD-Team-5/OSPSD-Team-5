@@ -706,6 +706,184 @@ describe("New plan studio (Scenario 1)", () => {
     expect(screen.getByText(/card999/)).toBeInTheDocument();
     expect(screen.queryByText(/could not reach the kickoff api/i)).not.toBeInTheDocument();
   });
+
+  it("ignores stale publish-status responses after clicking New plan", async () => {
+    const planId = "66666666-6666-4666-8666-666666666666";
+    const runId = "77777777-7777-4777-8777-777777777777";
+    const listId = "507f1f77bcf86cd799439011";
+    let planGetCount = 0;
+    let resolveInFlightRecovery: ((response: Response) => void) | null = null;
+
+    const basePlanPayload = {
+      plan_id: planId,
+      revision: 1,
+      digest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      author: "user",
+      approved: true,
+      plan: {
+        assignment_title: "Stale Poll Guard Sprint",
+        tasks: [{ id: "t1", title: "Old task", owner: "Ka Pui", due_date: "2026-12-02" }],
+        events: [],
+        trello_list_id: listId,
+        summary_folder: "/Apps/Kickoff/HW3",
+      },
+      destinations: [
+        { provider: "trello", id: listId, label: "Kickoff / To Do", account_id: "trello-acc" },
+        {
+          provider: "dropbox",
+          id: "/Apps/Kickoff/HW3",
+          label: "/Apps/Kickoff/HW3",
+          account_id: "dbx-acc",
+        },
+      ],
+      updated_at: 1_764_700_200,
+    };
+
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      const method = (
+        input instanceof Request ? input.method : (init?.method ?? "GET")
+      ).toUpperCase();
+
+      if (url.includes("/api/auth/session")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              user: { id: "acct-live-1" },
+              csrf_token: "csrf-stale-1",
+              connections: [
+                {
+                  provider: "calendar",
+                  status: "connected",
+                  account_label: "a@nyu.edu",
+                  target_label: "Primary",
+                },
+                {
+                  provider: "trello",
+                  status: "connected",
+                  account_label: "@team5",
+                  target_label: "Kickoff / To Do",
+                },
+                {
+                  provider: "dropbox",
+                  status: "connected",
+                  account_label: "a@nyu.edu",
+                  target_label: "/Apps/Kickoff",
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+
+      if (url.endsWith("/api/plans") && method === "GET") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              plans: [
+                {
+                  plan_id: planId,
+                  assignment_title: "Stale Poll Guard Sprint",
+                  revision: 1,
+                  approved: true,
+                  execution_status: null,
+                  updated_at: 1_764_700_200,
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+
+      if (url.includes("/api/destinations/trello/lists")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ lists: [{ id: listId, label: "Kickoff / To Do" }] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+
+      if (url.endsWith("/api/runs") && method === "POST") {
+        return Promise.resolve(
+          new Response(JSON.stringify({ run_id: runId }), {
+            status: 201,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+
+      if (url.includes(`/agent/runs/${runId}/plans/${planId}/publish`) && method === "POST") {
+        return Promise.reject(new TypeError("Failed to fetch"));
+      }
+
+      if (url.endsWith(`/api/plans/${planId}`) && method === "GET") {
+        planGetCount += 1;
+        if (planGetCount === 1) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ ...basePlanPayload, execution: null }), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            }),
+          );
+        }
+        return new Promise<Response>((resolve) => {
+          resolveInFlightRecovery = resolve;
+        });
+      }
+
+      throw new Error(`Unexpected stale-guard fetch: ${method} ${url}`);
+    });
+
+    const user = userEvent.setup();
+    renderApp("/", { previewMode: false });
+
+    await user.click(await screen.findByRole("button", { name: /^open$/i }));
+    await user.click(await screen.findByRole("button", { name: /publish plan/i }));
+
+    await waitFor(() => {
+      expect(resolveInFlightRecovery).not.toBeNull();
+    });
+
+    await user.click(screen.getByRole("button", { name: /new plan/i }));
+    expect(
+      await screen.findByText(/turn a group handout into a reviewed sprint/i),
+    ).toBeInTheDocument();
+
+    resolveInFlightRecovery!(
+      new Response(
+        JSON.stringify({
+          ...basePlanPayload,
+          execution: {
+            plan_id: planId,
+            revision: 1,
+            status: "succeeded",
+            items: [
+              {
+                ref: "task:t1",
+                kind: "issue",
+                title: "Old task",
+                status: "created",
+                external_id: "card-stale",
+              },
+            ],
+            leftovers: [],
+            failure: null,
+            summary: { id: "/Apps/Kickoff/HW3/kickoff-plan.md", markdown: "# Old" },
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/turn a group handout into a reviewed sprint/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText("Your team plan is live")).not.toBeInTheDocument();
+    expect(screen.queryByText(/card-stale/)).not.toBeInTheDocument();
+  });
 });
 
 describe("Upcoming screen (Scenario 2)", () => {

@@ -22,7 +22,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import {
@@ -267,7 +267,24 @@ export function PlanScreen() {
   );
   const [editingHandout, setEditingHandout] = useState(false);
   const [showMarkdownPreview, setShowMarkdownPreview] = useState(false);
-  const cancelledPollRef = useRef(false);
+  const viewEpochRef = useRef(0);
+  const activePlanIdRef = useRef<string | null>(null);
+
+  useEffect(
+    () => () => {
+      viewEpochRef.current += 1;
+      activePlanIdRef.current = null;
+    },
+    [],
+  );
+
+  function isCurrentView(epoch: number): boolean {
+    return epoch === viewEpochRef.current;
+  }
+
+  function isCurrentPlanView(epoch: number, planId: string): boolean {
+    return epoch === viewEpochRef.current && activePlanIdRef.current === planId;
+  }
 
   const memberOptions = parseMemberList(membersInput);
   const isServerPlan = Boolean(
@@ -349,11 +366,14 @@ export function PlanScreen() {
     });
   }
 
-  async function applyAgentProgress(progress: AgentProgress) {
+  async function applyAgentProgress(progress: AgentProgress, epoch: number) {
+    if (!isCurrentView(epoch)) return;
     setAgentProgress(progress);
     if (progress.status === "awaiting_approval") {
       if (progress.planId) {
         const snapshot = await fetchPlan(progress.planId, progress.runId);
+        if (!isCurrentView(epoch)) return;
+        activePlanIdRef.current = snapshot.draft.planId ?? null;
         setDraft(snapshot.draft);
         setOutcome(snapshot.execution);
         setHasUnsavedChanges(false);
@@ -364,6 +384,7 @@ export function PlanScreen() {
         return;
       }
       if (progress.draft) {
+        activePlanIdRef.current = null;
         setDraft(progress.draft);
         setOutcome(null);
         setHasUnsavedChanges(false);
@@ -390,15 +411,18 @@ export function PlanScreen() {
     runId: string,
     current: AgentProgress,
     remaining: number,
-  ): Promise<AgentProgress> {
-    if (current.status !== "working" || cancelledPollRef.current || remaining <= 0) {
+    epoch: number,
+  ): Promise<AgentProgress | null> {
+    if (!isCurrentView(epoch)) return null;
+    if (current.status !== "working" || remaining <= 0) {
       return current;
     }
     await sleepMs(1200);
-    if (cancelledPollRef.current) return current;
+    if (!isCurrentView(epoch)) return null;
     const next = await pollAgentRun(runId);
+    if (!isCurrentView(epoch)) return null;
     setAgentProgress(next);
-    return pollAgentUntilSettled(runId, next, remaining - 1);
+    return pollAgentUntilSettled(runId, next, remaining - 1, epoch);
   }
 
   async function pollPublishUntilSettled(
@@ -406,14 +430,17 @@ export function PlanScreen() {
     runId: string,
     current: PublishOutcome,
     remaining: number,
-  ): Promise<PublishOutcome> {
-    if (current.status !== "running" || cancelledPollRef.current || remaining <= 0) return current;
+    epoch: number,
+  ): Promise<PublishOutcome | null> {
+    if (!isCurrentPlanView(epoch, planId)) return null;
+    if (current.status !== "running" || remaining <= 0) return current;
     await sleepMs(1200);
-    if (cancelledPollRef.current) return current;
+    if (!isCurrentPlanView(epoch, planId)) return null;
     const polled = await fetchPlan(planId, runId);
+    if (!isCurrentPlanView(epoch, planId)) return null;
     const next = polled.execution ?? current;
     setOutcome(next);
-    return pollPublishUntilSettled(planId, runId, next, remaining - 1);
+    return pollPublishUntilSettled(planId, runId, next, remaining - 1, epoch);
   }
 
   async function handleDraft(clarification?: string) {
@@ -421,13 +448,15 @@ export function PlanScreen() {
       toast.error("Paste an assignment handout or try an example first.");
       return;
     }
+    const epoch = viewEpochRef.current + 1;
+    viewEpochRef.current = epoch;
+    activePlanIdRef.current = null;
     setError(null);
     setOutcome(null);
     setApprovedRevision(null);
     setInvalidatedByEdit(false);
     setHasUnsavedChanges(false);
     setDrafting(true);
-    cancelledPollRef.current = false;
 
     try {
       if (previewMode) {
@@ -439,6 +468,7 @@ export function PlanScreen() {
       }
 
       const runId = clarification && activeRunId ? activeRunId : await createAgentRun();
+      if (!isCurrentView(epoch)) return;
       setActiveRunId(runId);
 
       const previousTurnId =
@@ -451,41 +481,50 @@ export function PlanScreen() {
         members: memberOptions,
         clarification: clarification ?? null,
       });
+      if (!isCurrentView(epoch)) return;
       setAgentProgress(initial);
 
-      const progress = await pollAgentUntilSettled(runId, initial, 45);
+      const progress = await pollAgentUntilSettled(runId, initial, 45, epoch);
+      if (!progress || !isCurrentView(epoch)) return;
       if (clarification) setClarificationInput("");
-      await applyAgentProgress(progress);
+      await applyAgentProgress(progress, epoch);
     } catch (err) {
+      if (!isCurrentView(epoch)) return;
       if (err instanceof KickoffApiError) {
         setError(err.uiError);
       } else {
         setError(mapApiError({ code: "unknown" }));
       }
     } finally {
-      setDrafting(false);
+      if (isCurrentView(epoch)) setDrafting(false);
     }
   }
 
   async function handleCancelDraft() {
     if (!activeRunId) return;
-    cancelledPollRef.current = true;
+    const epoch = viewEpochRef.current + 1;
+    viewEpochRef.current = epoch;
     try {
       const progress = await cancelAgentRun(activeRunId);
+      if (!isCurrentView(epoch)) return;
       setAgentProgress(progress);
       toast.info("Cancelled drafting run.");
     } catch (err) {
+      if (!isCurrentView(epoch)) return;
       if (err instanceof KickoffApiError) setError(err.uiError);
     } finally {
-      setDrafting(false);
+      if (isCurrentView(epoch)) setDrafting(false);
     }
   }
 
   async function handleOpenSavedPlan(planId: string) {
+    const epoch = viewEpochRef.current + 1;
+    viewEpochRef.current = epoch;
+    activePlanIdRef.current = planId;
     setError(null);
-    cancelledPollRef.current = false;
     try {
       const snapshot = await fetchPlan(planId);
+      if (!isCurrentPlanView(epoch, planId)) return;
       setDraft(snapshot.draft);
       setOutcome(snapshot.execution);
       setHasUnsavedChanges(false);
@@ -495,7 +534,8 @@ export function PlanScreen() {
       if (snapshot.execution?.status === "running") {
         setPublishing(true);
         try {
-          const settled = await pollPublishUntilSettled(planId, "", snapshot.execution, 45);
+          const settled = await pollPublishUntilSettled(planId, "", snapshot.execution, 45, epoch);
+          if (!settled || !isCurrentPlanView(epoch, planId)) return;
           void queryClient.invalidateQueries({ queryKey: ["kickoff", "plans"] });
           if (settled.status === "succeeded") {
             toast.success("Published to Trello, Google Calendar, and Dropbox.");
@@ -503,10 +543,11 @@ export function PlanScreen() {
             toast.warning("Publish stopped early: inspect completed and uncertain items below.");
           }
         } finally {
-          setPublishing(false);
+          if (isCurrentPlanView(epoch, planId)) setPublishing(false);
         }
       }
     } catch (err) {
+      if (!isCurrentPlanView(epoch, planId)) return;
       setError(err instanceof KickoffApiError ? err.uiError : mapApiError({ code: "unknown" }));
     }
   }
@@ -648,6 +689,8 @@ export function PlanScreen() {
 
   async function handlePublish() {
     if (!draft || !currentRevision || !isApproved) return;
+    const epoch = viewEpochRef.current;
+    const planId = draft.planId ?? null;
     setError(null);
     setPublishing(true);
     try {
@@ -658,7 +701,7 @@ export function PlanScreen() {
         return;
       }
 
-      if (!draft.planId || draft.serverRevision == null) {
+      if (!planId || draft.serverRevision == null) {
         setError({
           code: "approval_required",
           title: "Plan not saved on the server yet",
@@ -670,32 +713,37 @@ export function PlanScreen() {
         return;
       }
 
+      activePlanIdRef.current = planId;
       const runId = draft.runId || activeRunId || (await createAgentRun());
+      if (!isCurrentPlanView(epoch, planId)) return;
       setActiveRunId(runId);
-      cancelledPollRef.current = false;
 
       let initial: PublishOutcome;
       try {
         initial = await triggerAgentPublish({
           runId,
-          planId: draft.planId,
+          planId,
           revision: draft.serverRevision,
         });
       } catch (publishErr) {
+        if (!isCurrentPlanView(epoch, planId)) return;
         if (!isAmbiguousPublishError(publishErr)) throw publishErr;
         let recovered: Awaited<ReturnType<typeof fetchPlan>> | null = null;
         try {
-          recovered = await fetchPlan(draft.planId, runId);
+          recovered = await fetchPlan(planId, runId);
         } catch {
           throw publishErr;
         }
+        if (!isCurrentPlanView(epoch, planId)) return;
         if (!recovered.execution) throw publishErr;
         setDraft(recovered.draft);
         initial = recovered.execution;
       }
+      if (!isCurrentPlanView(epoch, planId)) return;
       setOutcome(initial);
 
-      const result = await pollPublishUntilSettled(draft.planId, runId, initial, 45);
+      const result = await pollPublishUntilSettled(planId, runId, initial, 45, epoch);
+      if (!result || !isCurrentPlanView(epoch, planId)) return;
 
       void queryClient.invalidateQueries({ queryKey: ["kickoff", "plans"] });
       if (result.status === "succeeded") {
@@ -704,13 +752,16 @@ export function PlanScreen() {
         toast.warning("Publish stopped early: inspect completed and uncertain items below.");
       }
     } catch (err) {
+      if (planId ? !isCurrentPlanView(epoch, planId) : !isCurrentView(epoch)) return;
       if (err instanceof KickoffApiError) {
         setError(err.uiError);
       } else {
         setError(mapApiError({ code: "unknown" }));
       }
     } finally {
-      setPublishing(false);
+      if (planId ? isCurrentPlanView(epoch, planId) : isCurrentView(epoch)) {
+        setPublishing(false);
+      }
     }
   }
 
@@ -731,12 +782,18 @@ export function PlanScreen() {
   }
 
   function resetToCompose() {
-    cancelledPollRef.current = true;
+    viewEpochRef.current += 1;
+    activePlanIdRef.current = null;
     setDraft(null);
     setOutcome(null);
     setApprovedRevision(null);
     setHasUnsavedChanges(false);
     setInvalidatedByEdit(false);
+    setDrafting(false);
+    setPublishing(false);
+    setApproving(false);
+    setSavingRevision(false);
+    setActiveRunId(null);
     setAgentProgress(null);
     setClarificationInput("");
     setError(null);
