@@ -80,7 +80,9 @@ are integrated; #76-equivalent mandatory PostgreSQL CI and guarded 006 upgrade
 preparation are added. Candidate 58c2a5d subsequently passed all CI; 006 was
 applied and independently verified (32 runtime checks). Three new image digests
 and isolated smoke passed; current evidence is `evidence/HW3_M2_DELIVERY_58c2a5d.json`. Jim's six provider entries have
-version 1 enabled; grant key/testers and live Agent writer/publish remain open.
+version 1 enabled. Grant key version 1 is now initialized and independently
+verified (see `HW3_GRANT_KEY_SETUP.md`); test-user confirmation and live Agent
+writer/publish/hosted acceptance remain open.
 See [deployment handoff](HW3_HOSTING_DEPLOYMENT_HANDOFF.md).
 
 - Supports S1/R; owner Kristie; depends on service builds and Niriti's migration contract.

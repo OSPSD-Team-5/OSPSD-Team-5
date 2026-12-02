@@ -105,7 +105,8 @@ Agent numeric subject: `113071899536238690531`.
 The repositories are `team5-kickoff-agent-verify` and
 `team5-kickoff-api-verify` in `us-central1`. The eight secret containers were initially empty; the operator has now uploaded
 `DATABASE_URL` version `1`. The six provider client entries also have version 1;
-the grant-key version remains unresolved. For subsequent plans use
+the grant-key version is now 1 after independently verified initialization
+(see `HW3_GRANT_KEY_SETUP.md`). For subsequent plans use
 the existing operator ADC/permissions. If ADC is unavailable, the operator must authenticate
 with `gcloud auth application-default login`; do not send credential files/tokens.
 These commands initialize separate state prefixes and **plan**, not apply:
@@ -230,7 +231,8 @@ Metadata inspection found no enabled versions for all eight dedicated secrets
 before operator entry. This is a version inventory, not validation of OAuth apps.
 Jim subsequently configured the Google/Calendar/Dropbox callbacks and Trello
 origin. Metadata inspection confirmed version 1 enabled for all six provider
-client entries; no value access was needed. The grant-key entry was still empty.
+client entries; no value access was needed. The grant-key entry was empty at that checkpoint; Kristie subsequently initialized
+version 1 and runtime cryptographic checks passed (see the setup guide).
 Tester eligibility remains a separate hosted requirement: two different Google
 identities, an additional Dropbox test user beyond owner-only, and actual
 TA/professor assessment accounts where they connect their own providers. Do not substitute the old CLI Google client or Trello user token for
@@ -326,7 +328,7 @@ or scheduled workload. Its execution/spec remain inspectable in Cloud Run.
 See `docs/evidence/HW3_M2_RUNTIME_DB_715fea6.json`. The job representation follows
 Google's [Cloud Run Job schema](https://docs.cloud.google.com/run/docs/reference/yaml/v1#cloud-run-job-yaml).
 
-Current next gate: resolve the persistent grant key and test-user eligibility,
+Current next gate: recheck test-user eligibility and finish the service/UI handoff,
 then configure the services and integrate the real UI/Agent handoff. DB schema,
 DB secret version 1 and the six provider client entries no longer block this
 configuration step. New migrations beyond the verified seven-pair set require
@@ -406,15 +408,32 @@ retained without rewriting its candidate or implying it covers these new changes
 Non-secret deployment inputs are recorded in that evidence: actual image digests,
 project/region/site/origin, service names, Agent numeric subject
 `113071899536238690531`, DB secret version 1, provider client versions 1 and
-scripted initial mode. Grant-key version, canonical API URI/audience and final
-web artifact remain unresolved. The grant-key entry still had no versions in
-this operation's read-only metadata inspection. Do not invent those references
+scripted initial mode. At that pre-key checkpoint, grant-key version, canonical API URI/audience and
+final web artifact were unresolved. Grant key version 1 is now registered and
+verified independently; canonical API URI/audience and final web artifact remain
+unresolved. Do not invent those references
 or set application/browser review flags just to produce an apply plan.
 
-Next bundle: resolve the persistent grant key/test users, final UI/Agent handoff,
+Next bundle: confirm test users and final UI/Agent handoff,
 configure API privately and capture its actual URI, configure Agent identity and
 then review browser access/Hosting. #77 is still open, and the live PlanWriter
 and Agent publish trigger are absent in this candidate. Initial auth/routing
 verification and full workflow acceptance must report their different scopes.
 This checkpoint has not deployed a public API/Agent service or UI. No paid Gemini
 call, workload measurement, restore drill or launch approval is claimed.
+
+
+## Grant-key dependency resolved
+
+Kristie initialized API secret `KICKOFF_GRANT_KEY` version 1 after confirming no
+prior secret versions and no encrypted grants/attempts in the shared DB. Actual
+API runtime injection and six synthetic cryptographic checks passed. Use
+`secret_versions.KICKOFF_GRANT_KEY = 1`; the key value stays out of Terraform,
+Git, chat, Agent and browser. No image rebuild is needed for this configuration
+reference alone. See [setup and evidence](HW3_GRANT_KEY_SETUP.md).
+
+Basic API/Agent deployment preparation can now proceed with all eight expected
+runtime secret version references. Recheck metadata and review the private plan
+before apply. Complete browser/S1 acceptance still needs the live UI/Agent writer
+and publish implementation, matching test accounts and hosted verification. Key
+setup did not complete those tasks or deploy a service.

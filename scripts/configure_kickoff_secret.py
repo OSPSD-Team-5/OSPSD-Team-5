@@ -154,7 +154,9 @@ def call_gcloud(args: list[str], *, value: bytes | None = None) -> Any:
     return json.loads(result.stdout)
 
 
-def initialize(name: str, *, upload: bool) -> dict[str, object]:
+def initialize(name: str, *, upload: bool, generate: bool = False) -> dict[str, object]:
+    if generate and (name != "KICKOFF_GRANT_KEY" or not upload):
+        raise ValueError("Generation requires the grant-key name and explicit upload.")
     target = secret_id(name)
     versions = call_gcloud(
         [
@@ -180,7 +182,12 @@ def initialize(name: str, *, upload: bool) -> dict[str, object]:
             "writes_performed": False,
             "existing_versions": 0,
         }
-    value = prepare_value(name, getpass.getpass(f"{name} value (hidden): "))
+    entered = (
+        Fernet.generate_key().decode("ascii")
+        if generate
+        else getpass.getpass(f"{name} value (hidden): ")
+    )
+    value = prepare_value(name, entered)
     created = call_gcloud(
         [
             "secrets",
@@ -209,6 +216,7 @@ def initialize(name: str, *, upload: bool) -> dict[str, object]:
         "secret": target,
         "version": reference.rsplit("/", 1)[1],
         "writes_performed": True,
+        "generated_locally": generate,
     }
 
 
@@ -218,14 +226,21 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--upload", action="store_true")
     mode.add_argument("--diagnose", action="store_true")
+    parser.add_argument(
+        "--generate",
+        action="store_true",
+        help="With --upload and KICKOFF_GRANT_KEY only, generate in memory and upload without showing the key.",
+    )
     args = parser.parse_args()
     try:
+        if args.generate and (args.secret != "KICKOFF_GRANT_KEY" or not args.upload):
+            raise ValueError("Generation requires explicit grant-key upload.")
         if args.diagnose:
             result = diagnose_value(
                 args.secret, getpass.getpass(f"{args.secret} value (hidden): ")
             )
         else:
-            result = initialize(args.secret, upload=args.upload)
+            result = initialize(args.secret, upload=args.upload, generate=args.generate)
     except ValueError, OSError, subprocess.SubprocessError:
         print(
             json.dumps(

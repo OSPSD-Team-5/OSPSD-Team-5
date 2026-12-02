@@ -165,3 +165,68 @@ def test_diagnostics_do_not_reject_replaced_windows_ca() -> None:
         "DATABASE_URL", URL + "?sslrootcert=C%3A%2Fexample.pem"
     )
     assert report["result"] == "passed"
+
+
+def test_generated_key_is_uploaded_only_via_stdin_and_not_reported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    generated = Fernet.generate_key()
+    uploaded: list[bytes] = []
+    target = tool.secret_id("KICKOFF_GRANT_KEY")
+
+    def invoke(args: list[str], *, value: bytes | None = None) -> object:
+        if args[2] == "list":
+            assert value is None
+            return []
+        assert args[2] == "add" and "--data-file=-" in args
+        assert value == generated and generated.decode() not in json.dumps(args)
+        uploaded.append(value)
+        return {
+            "state": "ENABLED",
+            "name": f"projects/443712114053/secrets/{target}/versions/1",
+        }
+
+    def forbidden(prompt: str) -> str:
+        pytest.fail("Automatic generation must not prompt or use the clipboard")
+
+    monkeypatch.setattr(tool, "call_gcloud", invoke)
+    monkeypatch.setattr("getpass.getpass", forbidden)
+    monkeypatch.setattr(Fernet, "generate_key", staticmethod(lambda: generated))
+    result = tool.initialize("KICKOFF_GRANT_KEY", upload=True, generate=True)
+    assert uploaded == [generated]
+    assert result["generated_locally"] is True and result["version"] == "1"
+    assert generated.decode() not in json.dumps(result)
+
+
+def test_generation_is_not_called_when_a_key_version_exists(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        tool, "call_gcloud", lambda *args, **kwargs: [{"state": "ENABLED"}]
+    )
+
+    def forbidden() -> bytes:
+        pytest.fail("Never generate a replacement key for existing history")
+
+    monkeypatch.setattr(Fernet, "generate_key", staticmethod(forbidden))
+    with pytest.raises(ValueError, match="version history"):
+        tool.initialize("KICKOFF_GRANT_KEY", upload=True, generate=True)
+
+
+@pytest.mark.parametrize(
+    "name,upload",
+    [
+        ("DATABASE_URL", True),
+        ("KICKOFF_GOOGLE_CLIENT_SECRET", True),
+        ("KICKOFF_GRANT_KEY", False),
+    ],
+)
+def test_generation_requires_grant_key_and_upload_before_cloud_contact(
+    monkeypatch: pytest.MonkeyPatch, name: str, upload: bool
+) -> None:
+    def forbidden(*args: object, **kwargs: object) -> None:
+        pytest.fail("Invalid generation mode must not contact cloud")
+
+    monkeypatch.setattr(tool, "call_gcloud", forbidden)
+    with pytest.raises(ValueError):
+        tool.initialize(name, upload=upload, generate=True)
