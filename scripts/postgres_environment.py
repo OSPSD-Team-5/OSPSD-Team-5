@@ -76,6 +76,8 @@ def safe_sqlstate(error: Exception) -> str | None:
 
 def create_private_windows_directory(path: Path) -> None:
     """Atomically create a directory with a protected, inheritable owner/SYSTEM ACL."""
+    if sys.platform != "win32":
+        raise OSError("Windows ACL staging is only available on Windows.")
     import ctypes
     from ctypes import wintypes
 
@@ -242,13 +244,6 @@ def bootstrap(connect: Connect, url: str, password: str, sql: Any) -> dict[str, 
             "REVOKE CREATE ON SCHEMA public FROM PUBLIC",
             "GRANT CONNECT ON DATABASE kickoff TO kickoff_runtime",
             "GRANT USAGE ON SCHEMA public TO kickoff_runtime",
-            "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public "
-            "TO kickoff_runtime",
-            "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO kickoff_runtime",
-            "ALTER DEFAULT PRIVILEGES IN SCHEMA public "
-            "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO kickoff_runtime",
-            "ALTER DEFAULT PRIVILEGES IN SCHEMA public "
-            "GRANT USAGE, SELECT ON SEQUENCES TO kickoff_runtime",
             "CREATE SCHEMA track5_ops",
             "CREATE TABLE track5_ops.persistence_probe (marker text PRIMARY KEY)",
             "GRANT USAGE ON SCHEMA track5_ops TO kickoff_runtime",
@@ -274,6 +269,119 @@ def check_identity(connection: Any) -> dict[str, bool]:
     if not all(checks.values()):
         raise IdentityCheckError(checks)
     return checks
+
+
+def audit_access(connect: Connect, url: str) -> dict[str, Any]:
+    """Inventory existing runtime/default ACLs without changing any privileges."""
+    validate_url(url, bootstrap=True)
+    with connect_database(connect, url) as connection:
+        connection.execute("SET TRANSACTION READ ONLY")
+        connection.execute("SET LOCAL statement_timeout = '10s'")
+        identity = connection.execute(
+            "SELECT current_database(), current_user"
+        ).fetchone()
+        if not identity or identity[0] != "kickoff" or identity[1] == RUNTIME_ROLE:
+            raise ValueError("Inspect the intended kickoff database as the owner")
+        if not connection.execute(
+            "SELECT 1 FROM pg_roles WHERE rolname = %s", (RUNTIME_ROLE,)
+        ).fetchone():
+            raise ValueError("The runtime role is absent")
+        defaults = connection.execute(
+            "SELECT COALESCE(n.nspname, 'global'), d.defaclobjtype, "
+            "x.privilege_type, d.defaclrole = (SELECT oid FROM pg_roles "
+            "WHERE rolname = current_user) "
+            "FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace "
+            "CROSS JOIN LATERAL aclexplode(d.defaclacl) x "
+            "JOIN pg_roles r ON r.oid = x.grantee "
+            "WHERE r.rolname = %s AND (d.defaclnamespace = 0 OR n.nspname = 'public') "
+            "ORDER BY 1, 2, 3",
+            (RUNTIME_ROLE,),
+        ).fetchall()
+        tables = connection.execute(
+            "SELECT c.relname, has_table_privilege(%s,c.oid,'SELECT'), "
+            "has_table_privilege(%s,c.oid,'INSERT'), "
+            "has_table_privilege(%s,c.oid,'UPDATE'), "
+            "has_table_privilege(%s,c.oid,'DELETE'), "
+            "has_table_privilege(%s,c.oid,'TRUNCATE') "
+            "FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+            "WHERE n.nspname='public' AND c.relkind IN ('r','p') ORDER BY c.relname",
+            (RUNTIME_ROLE,) * 5,
+        ).fetchall()
+    return {
+        "result": "passed",
+        "operation": "audit-access",
+        "writes_performed": False,
+        "scope": "ACL inventory only; not a privilege acceptance result",
+        "default_grants": [
+            {
+                "schema": row[0],
+                "object_type": row[1],
+                "privilege": row[2],
+                "grantor_is_current_owner": row[3],
+            }
+            for row in defaults
+        ],
+        "public_tables": [
+            {
+                "table": row[0],
+                **dict(
+                    zip(
+                        ("select", "insert", "update", "delete", "truncate"),
+                        row[1:],
+                        strict=True,
+                    )
+                ),
+            }
+            for row in tables
+        ],
+    }
+
+
+def revoke_bootstrap_defaults(connect: Connect, url: str) -> dict[str, Any]:
+    """Remove the historical defaults only before any public app objects exist."""
+    validate_url(url, bootstrap=True)
+    with connect_database(connect, url) as connection:
+        connection.execute("SET LOCAL statement_timeout = '10s'")
+        # Serialize with #69 migrations; never race their first table creation.
+        connection.execute("SELECT pg_advisory_xact_lock(3943, 3001)")
+        identity = connection.execute(
+            "SELECT current_database(), current_user"
+        ).fetchone()
+        if not identity or identity[0] != "kickoff" or identity[1] == RUNTIME_ROLE:
+            raise ValueError("Use the kickoff migration owner")
+        occupied = connection.execute(
+            "SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+            "WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','f','S') LIMIT 1"
+        ).fetchone()
+        if occupied:
+            raise ValueError(
+                "Public objects exist; review per-object ACLs before repair"
+            )
+        unsupported = connection.execute(
+            "SELECT 1 FROM pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) x "
+            "JOIN pg_roles r ON r.oid=x.grantee "
+            "LEFT JOIN pg_namespace n ON n.oid=d.defaclnamespace "
+            "WHERE r.rolname=%s AND (d.defaclnamespace=0 OR n.nspname='public') "
+            "AND (d.defaclnamespace=0 OR d.defaclrole <> "
+            "(SELECT oid FROM pg_roles WHERE rolname=current_user)) LIMIT 1",
+            (RUNTIME_ROLE,),
+        ).fetchone()
+        if unsupported:
+            raise ValueError("Another grantor/global default needs separate review")
+        connection.execute(
+            "ALTER DEFAULT PRIVILEGES IN SCHEMA public "
+            "REVOKE SELECT, INSERT, UPDATE, DELETE ON TABLES FROM kickoff_runtime"
+        )
+        connection.execute(
+            "ALTER DEFAULT PRIVILEGES IN SCHEMA public "
+            "REVOKE USAGE, SELECT ON SEQUENCES FROM kickoff_runtime"
+        )
+    return {
+        "result": "passed",
+        "operation": "revoke-bootstrap-defaults",
+        "writes_performed": True,
+        "scope": "current owner legacy defaults only",
+    }
 
 
 def diagnose(connect: Connect, url: str, markers: list[str]) -> dict[str, Any]:
@@ -367,11 +475,24 @@ def check(connect: Connect, url: str, *, persistence: bool) -> dict[str, str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "operation", choices=("bootstrap", "check", "ca-check", "diagnose")
+        "operation",
+        choices=(
+            "bootstrap",
+            "check",
+            "ca-check",
+            "diagnose",
+            "audit-access",
+            "revoke-bootstrap-defaults",
+        ),
     )
     parser.add_argument("--persistence", action="store_true")
     parser.add_argument("--inspect-marker", action="append", default=[])
+    parser.add_argument("--apply", action="store_true")
     args = parser.parse_args(argv)
+    if args.apply != (args.operation == "revoke-bootstrap-defaults"):
+        parser.error(
+            "revoke-bootstrap-defaults requires --apply; other operations forbid it"
+        )
     if args.operation != "check" and args.persistence:
         parser.error("--persistence is only valid with check")
     if args.inspect_marker and args.operation != "diagnose":
@@ -381,7 +502,11 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(check_ca()))
             return 0
         url = getpass.getpass("Paste connection URL (hidden): ")
-        validate_url(url, bootstrap=args.operation == "bootstrap")
+        validate_url(
+            url,
+            bootstrap=args.operation
+            in {"bootstrap", "audit-access", "revoke-bootstrap-defaults"},
+        )
         driver = importlib.import_module("psycopg")
         if args.operation == "bootstrap":
             password = getpass.getpass(
@@ -390,6 +515,10 @@ def main(argv: list[str] | None = None) -> int:
             if password != getpass.getpass("Repeat runtime password: "):
                 raise ValueError("Passwords do not match.")
             result = bootstrap(driver.connect, url, password, driver.sql)
+        elif args.operation == "audit-access":
+            result = audit_access(driver.connect, url)
+        elif args.operation == "revoke-bootstrap-defaults":
+            result = revoke_bootstrap_defaults(driver.connect, url)
         elif args.operation == "diagnose":
             result = diagnose(driver.connect, url, args.inspect_marker)
         else:

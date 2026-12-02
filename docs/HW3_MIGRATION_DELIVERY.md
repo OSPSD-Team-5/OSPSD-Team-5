@@ -1,7 +1,9 @@
 # One-off M2 migration delivery preparation
 
 Owner: Kristie, Track 5. Prepared with Codex assistance, December 1, 2026.
-Status: offline preparation; no image built, database contacted or migration run.
+Status: local delivery preparation and disposable-DB ACL regression. Existing
+Neon defaults were repaired by Kristie; no application migration or cloud deploy
+is claimed. See `HW3_POSTGRES_SETUP.md` for the operator-side result.
 
 ## Boundary and inputs
 
@@ -16,10 +18,24 @@ names, then calculates the same `sha256(ddl + NUL + grants)` checksums as #69's
 runner. It does not prove SQL correctness, migration compatibility or provenance.
 Record the selected integrated commit separately in the M2 release manifest.
 
-Current verification: #69's five pairs passed offline inspection. Unit tests
-exercise refusal, checksums and context allowlisting with fixtures. This machine's
-Docker Desktop Linux engine is not running, so container build/import/entrypoint
-checks have not been performed. No image digest or live success is claimed.
+Current verification: #69's five pairs passed inspection and bootstrap/migration
+ACL regression on a disposable local PostgreSQL server. API image build succeeded
+locally; further container checks are pending recovery of a Docker read-only
+storage error. No published image digest or hosted success is claimed.
+
+Review follow-up checks: 1,137 offline tests passed and 2 opt-in tests skipped
+(`tests`, excluding the separately run shared-conformance file). The disposable
+Docker ACL regression passed separately. Ruff and Windows/Linux-targeted mypy
+passed. Linux-targeted mypy here means `mypy --platform linux` on the host; the
+actual Linux-container mypy attempt was blocked by Docker storage failure.
+The two controlled shared Calendar conformance classes passed separately
+(58 tests); they did not call live providers.
+The local API image built, but container smoke did not pass; the initial helper
+needed an import-path correction and the subsequent storage failure prevented
+acceptance. Agent image build and migration-image smoke also remain incomplete.
+Kristie reported only 0.3 GB free on C: when the storage errors occurred.
+Recover local disk space and restart Docker before retrying image verification;
+do not infer an application defect or a verified release from this result.
 
 ## Preparation commands
 
@@ -30,10 +46,9 @@ uv run --no-sync python -m scripts.prepare_kickoff_migrations
 $LASTEXITCODE
 ```
 
-Until then, the current branch is expected to report blocked because it does
-not contain `scripts/migrate_kickoff.py` or the reviewed SQL. An explicit
-`--source-root` can inspect a pinned PR snapshot without merging it. Such a
-review snapshot is not a coordinated production release.
+The current working tree has the merged Track 3 runner and SQL after Kristie's
+upstream merge. An explicit `--source-root` can also inspect a pinned PR snapshot
+without merging it; such a review snapshot is not a coordinated production release.
 
 Once an actual M2 API image has been built from the selected release:
 
@@ -71,7 +86,8 @@ Use the exact app-configuration names in #69's `docs/KICKOFF_AUTH.md`; the Track
 release manifest stores numeric Secret Manager references, not their values.
 Do not put the owner URL on the API service or the migration image build args.
 
-The migration guard accepts a PostgreSQL URI, rejects `kickoff_runtime`, known
+The migration guard requires the database path to decode to exactly `/kickoff`.
+It accepts a PostgreSQL URI, rejects `kickoff_runtime`, known
 Neon `-pooler.` hosts, duplicate/unsupported query options and explicitly weak
 TLS settings. It adds `sslmode=verify-full` and `channel_binding=require` when
 omitted. It loads a CA at a readable ASCII path and replaces any URL-embedded CA

@@ -19,7 +19,7 @@ def protected_url(value: str, ca: Path) -> str:
         or not url.username
         or unquote(url.username) == "kickoff_runtime"
         or "-pooler." in url.hostname.lower()
-        or not url.path.strip("/")
+        or unquote(url.path) != "/kickoff"
         or url.fragment
     ):
         raise ValueError("Use the direct migration-owner connection")

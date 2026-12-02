@@ -70,6 +70,15 @@ retain their existing separate format and cannot be fed into this validator.
 
 December 1 preparation: [separate migration context and strict execution guard](HW3_MIGRATION_DELIVERY.md)
 are available. They do not create a cloud job or change the existing API image.
+Jim's #71 review is addressed in the working tree: bootstrap no longer grants
+blanket public access/defaults, the migration guard requires the `kickoff` DB,
+and Windows-only ctypes code is explicitly platform-gated for Linux mypy.
+Kristie reported successful removal of the existing Neon defaults before any
+public application tables existed. A disposable PostgreSQL bootstrap/migration
+regression checks the account DELETE boundary and retained required access.
+The merged Track 3 API built locally; remaining image/smoke checks encountered
+a Docker read-only storage error. These local results do not enable cloud release
+or resolve #72/#73's saved-plan, retry, approval and publishing handoffs.
 
 1. Ka Pui supplies the real UI build command and public configuration inventory.
    Juno supplies the Agent build/entrypoint and real runtime settings. Jim/Niriti

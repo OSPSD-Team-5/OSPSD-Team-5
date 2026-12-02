@@ -67,8 +67,10 @@ still block deployment; hosted/browser acceptance has not been performed.
 Offline preparation: [M2 delivery audit and manifest](HW3_M2_DELIVERY.md).
 The draft validator is available; actual M2 build/deploy/smoke is still pending.
 December 1: [migration delivery preparation](HW3_MIGRATION_DELIVERY.md) adds an
-allowlisted image context and strict-TLS execution guard; no DB changes or image
-builds have been performed.
+allowlisted image context and strict-TLS execution guard. Follow-up removes legacy
+bootstrap grants, checks the target DB and fixes Linux type checking. Kristie
+repaired existing Neon defaults; disposable ACL regression and local API build
+passed. Application migrations and hosted release remain pending.
 
 - Supports S1/R; owner Kristie; depends on service builds and Niriti's migration contract.
 - Done: reviewed M2 commit deploys identifiable API/agent/UI artifacts through CI,

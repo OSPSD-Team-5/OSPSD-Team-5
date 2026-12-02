@@ -97,6 +97,8 @@ def test_strict_tls_and_container_ca_replace_local_path(ca: Path) -> None:
     "value",
     [
         "postgresql://kickoff_runtime:fixture@db.neon.tech/kickoff",
+        "postgresql://owner:fixture@db.neon.tech/production",
+        "postgresql://owner:fixture@db.neon.tech/kickoff/other",
         "postgresql://owner:fixture@db-pooler.neon.tech/kickoff",
         "postgresql://owner:fixture@db.neon.tech/kickoff?sslmode=require",
         "postgresql://owner:fixture@db.neon.tech/kickoff?channel_binding=prefer",

@@ -10,6 +10,7 @@ import pytest
 
 from scripts.postgres_environment import (
     RUNTIME_ROLE,
+    audit_access,
     bootstrap,
     check,
     check_identity,
@@ -151,7 +152,15 @@ def test_bootstrap_grants_only_runtime_data_access() -> None:
     ]
     assert "REVOKE CREATE ON SCHEMA public FROM PUBLIC" in statements
     assert not any("GRANT ALL" in statement for statement in statements)
-    assert any("ALTER DEFAULT PRIVILEGES" in statement for statement in statements)
+    assert not any("ALTER DEFAULT PRIVILEGES" in statement for statement in statements)
+    assert not any(
+        "ON ALL TABLES" in statement or "ON ALL SEQUENCES" in statement
+        for statement in statements
+    )
+    assert not any(
+        "public." in statement and statement.startswith("GRANT")
+        for statement in statements
+    )
 
 
 def test_cli_never_prints_driver_secrets(capsys: pytest.CaptureFixture[str]) -> None:
@@ -231,3 +240,24 @@ def test_server_tls_cannot_mask_unencrypted_client_connection() -> None:
     result = diagnose(connect, RUNTIME, [])
     assert result["result"] == "failed"
     assert result["checks"]["client_tls_enabled"] is False
+
+
+def test_acl_inventory_is_read_only_and_exposes_no_credentials() -> None:
+    connect, connections = connection_factory()
+    connections[0].execute.return_value.fetchone.side_effect = [
+        ("kickoff", "owner"),
+        (1,),
+    ]
+    connections[0].execute.return_value.fetchall.side_effect = [
+        [("public", "r", "DELETE", True)],
+        [("kickoff_accounts", True, True, False, True, False)],
+    ]
+    result = audit_access(connect, ADMIN)
+    assert result["writes_performed"] is False
+    assert result["default_grants"][0]["privilege"] == "DELETE"
+    assert result["public_tables"][0]["delete"] is True
+    assert "PRIVATE" not in json.dumps(result)
+    assert all(
+        call.args[0].startswith(("SET", "SELECT"))
+        for call in connections[0].execute.call_args_list
+    )

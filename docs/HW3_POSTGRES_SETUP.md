@@ -156,6 +156,61 @@ never raw provider messages or URLs. It does not create/delete rows, reset grant
 or run bootstrap. A failed check is evidence to investigate, not permission to
 grant the app owner privileges. Preserve both output and markers for reconciliation.
 
+## Runtime grants and the historical bootstrap repair
+
+Bootstrap now grants only database CONNECT, public schema USAGE and the explicitly
+scoped `track5_ops.persistence_probe` access. Application tables use the grants in
+each reviewed migration. Do not grant blanket access to existing/future public
+tables: it would bypass the account-deletion boundary in Track 3.
+
+Existing environments can be inspected without mutation:
+
+```powershell
+uv run --script --locked scripts/postgres_environment.py audit-access
+$LASTEXITCODE
+```
+
+Supply the kickoff **owner direct URL** at the hidden prompt. Output inventories
+runtime table privileges and relevant default grants, not account data or secrets.
+`result=passed` means the inventory completed; it is not privilege acceptance.
+
+For the historical bootstrap defaults **before any public application objects
+exist**, the narrow repair is:
+
+```powershell
+uv run --script --locked scripts/postgres_environment.py revoke-bootstrap-defaults --apply
+$LASTEXITCODE
+uv run --script --locked scripts/postgres_environment.py audit-access
+$LASTEXITCODE
+```
+
+This serializes with the migration runner and revokes only the current owner's
+historical table/sequence defaults. It refuses existing public objects or default
+grants from another owner/global scope. Do not use it to repair an already
+migrated schema: review actual object/column grants against migrations instead.
+Never rerun bootstrap on an existing runtime role or apply grants broadly to
+make a permission error disappear.
+
+On December 1 Kristie reported successful owner-side repair and reinspection:
+`default_grants=[]`, `public_tables=[]`. Thus no application migrations had been
+verified there in that inspection. The disposable PostgreSQL regression separately
+runs fresh bootstrap, reproduces/removes old defaults, applies the actual migration
+files and checks forbidden account DELETE, allowed column UPDATE, probe access,
+and no implicit grants on a future table. It is not Neon/TLS acceptance.
+
+Opt in locally after installing the locked dependencies and starting Docker:
+
+```powershell
+$env:KICKOFF_TEST_DOCKER_POSTGRES = '1'
+uv run --no-sync pytest tests/test_bootstrap_migrations_docker.py -q
+Remove-Item Env:KICKOFF_TEST_DOCKER_POSTGRES
+```
+
+The test uses only a UUID-named disposable PostgreSQL container, a loopback-only
+port and generated fixture credentials, then removes that container and its test
+volume. It never uses `DATABASE_URL` or a Neon secret. Normal offline CI skips it.
+Docker port behavior: [official documentation](https://docs.docker.com/engine/network/port-publishing/).
+
 ## Handoff and later completion gates
 
 - Send teammates only project/branch/database, region, server major version,
