@@ -490,6 +490,222 @@ describe("New plan studio (Scenario 1)", () => {
     expect(await screen.findByText("Your team plan is live")).toBeInTheDocument();
     expect(screen.getByText(/card123/)).toBeInTheDocument();
   });
+
+  it("checks saved plan execution and resumes polling when publish times out or loses its response", async () => {
+    const planId = "44444444-4444-4444-8444-444444444444";
+    const runId = "55555555-5555-4555-8555-555555555555";
+    const listId = "507f1f77bcf86cd799439011";
+    let planGetCount = 0;
+
+    const basePlanPayload = {
+      plan_id: planId,
+      revision: 1,
+      digest: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      author: "user",
+      approved: true,
+      plan: {
+        assignment_title: "Timeout Recovery Sprint",
+        tasks: [{ id: "t1", title: "Verify recovery", owner: "Ka Pui", due_date: "2026-12-02" }],
+        events: [],
+        trello_list_id: listId,
+        summary_folder: "/Apps/Kickoff/HW3",
+      },
+      destinations: [
+        { provider: "trello", id: listId, label: "Kickoff / To Do", account_id: "trello-acc" },
+        {
+          provider: "dropbox",
+          id: "/Apps/Kickoff/HW3",
+          label: "/Apps/Kickoff/HW3",
+          account_id: "dbx-acc",
+        },
+      ],
+      updated_at: 1_764_700_100,
+    };
+
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      const method = (
+        input instanceof Request ? input.method : (init?.method ?? "GET")
+      ).toUpperCase();
+
+      if (url.includes("/api/auth/session")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              user: { id: "acct-live-1" },
+              csrf_token: "csrf-recover-1",
+              connections: [
+                {
+                  provider: "calendar",
+                  status: "connected",
+                  account_label: "a@nyu.edu",
+                  target_label: "Primary",
+                },
+                {
+                  provider: "trello",
+                  status: "connected",
+                  account_label: "@team5",
+                  target_label: "Kickoff / To Do",
+                },
+                {
+                  provider: "dropbox",
+                  status: "connected",
+                  account_label: "a@nyu.edu",
+                  target_label: "/Apps/Kickoff",
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+
+      if (url.endsWith("/api/plans") && method === "GET") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              plans: [
+                {
+                  plan_id: planId,
+                  assignment_title: "Timeout Recovery Sprint",
+                  revision: 1,
+                  approved: true,
+                  execution_status: null,
+                  updated_at: 1_764_700_100,
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+
+      if (url.includes("/api/destinations/trello/lists")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ lists: [{ id: listId, label: "Kickoff / To Do" }] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+
+      if (url.endsWith("/api/runs") && method === "POST") {
+        return Promise.resolve(
+          new Response(JSON.stringify({ run_id: runId }), {
+            status: 201,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+
+      if (url.includes(`/agent/runs/${runId}/plans/${planId}/publish`) && method === "POST") {
+        // Simulate a 504 gateway timeout / dropped response after Track 2 already claimed publish.
+        return Promise.reject(new TypeError("Failed to fetch"));
+      }
+
+      if (url.endsWith(`/api/plans/${planId}`) && method === "GET") {
+        planGetCount += 1;
+        if (planGetCount === 1) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ ...basePlanPayload, execution: null }), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            }),
+          );
+        }
+        if (planGetCount === 2) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                ...basePlanPayload,
+                execution: {
+                  plan_id: planId,
+                  revision: 1,
+                  status: "running",
+                  items: [
+                    {
+                      ref: "task:t1",
+                      kind: "issue",
+                      title: "Verify recovery",
+                      status: "created",
+                      external_id: "card999",
+                    },
+                    {
+                      ref: "summary",
+                      kind: "summary",
+                      title: "kickoff-plan.md",
+                      status: "pending",
+                      external_id: null,
+                    },
+                  ],
+                  leftovers: [],
+                  failure: null,
+                  summary: null,
+                },
+              }),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            ),
+          );
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              ...basePlanPayload,
+              execution: {
+                plan_id: planId,
+                revision: 1,
+                status: "succeeded",
+                items: [
+                  {
+                    ref: "task:t1",
+                    kind: "issue",
+                    title: "Verify recovery",
+                    status: "created",
+                    external_id: "card999",
+                  },
+                  {
+                    ref: "summary",
+                    kind: "summary",
+                    title: "kickoff-plan.md",
+                    status: "created",
+                    external_id: "/Apps/Kickoff/HW3/kickoff-plan.md",
+                  },
+                ],
+                leftovers: [],
+                failure: null,
+                summary: {
+                  id: "/Apps/Kickoff/HW3/kickoff-plan.md",
+                  markdown: "# Timeout Recovery Sprint",
+                },
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+
+      throw new Error(`Unexpected timeout recovery fetch: ${method} ${url}`);
+    });
+
+    const user = userEvent.setup();
+    renderApp("/", { previewMode: false });
+
+    const openButton = await screen.findByRole("button", { name: /^open$/i });
+    await user.click(openButton);
+
+    const publishButton = await screen.findByRole("button", { name: /publish plan/i });
+    expect(publishButton).toBeEnabled();
+    await user.click(publishButton);
+
+    expect(
+      await screen.findByText("Publishing your approved plan...", {}, { timeout: 2000 }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText("Your team plan is live", {}, { timeout: 4000 }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/card999/)).toBeInTheDocument();
+    expect(screen.queryByText(/could not reach the kickoff api/i)).not.toBeInTheDocument();
+  });
 });
 
 describe("Upcoming screen (Scenario 2)", () => {

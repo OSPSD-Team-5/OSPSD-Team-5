@@ -224,6 +224,18 @@ function createTurnUuid(): string {
   return "00000000-0000-4000-8000-000000000001";
 }
 
+function isAmbiguousPublishError(err: unknown): boolean {
+  if (!(err instanceof KickoffApiError)) return true;
+  const code = err.uiError.code;
+  return (
+    code === "network_error" ||
+    code === "provider_error" ||
+    code === "provider_unavailable" ||
+    code === "provider_uncertain" ||
+    code === "unknown"
+  );
+}
+
 function sleepMs(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -395,8 +407,9 @@ export function PlanScreen() {
     current: PublishOutcome,
     remaining: number,
   ): Promise<PublishOutcome> {
-    if (current.status !== "running" || remaining <= 0) return current;
+    if (current.status !== "running" || cancelledPollRef.current || remaining <= 0) return current;
     await sleepMs(1200);
+    if (cancelledPollRef.current) return current;
     const polled = await fetchPlan(planId, runId);
     const next = polled.execution ?? current;
     setOutcome(next);
@@ -470,6 +483,7 @@ export function PlanScreen() {
 
   async function handleOpenSavedPlan(planId: string) {
     setError(null);
+    cancelledPollRef.current = false;
     try {
       const snapshot = await fetchPlan(planId);
       setDraft(snapshot.draft);
@@ -478,6 +492,20 @@ export function PlanScreen() {
       setInvalidatedByEdit(false);
       setEditingHandout(false);
       setShowHandoutPane(false);
+      if (snapshot.execution?.status === "running") {
+        setPublishing(true);
+        try {
+          const settled = await pollPublishUntilSettled(planId, "", snapshot.execution, 45);
+          void queryClient.invalidateQueries({ queryKey: ["kickoff", "plans"] });
+          if (settled.status === "succeeded") {
+            toast.success("Published to Trello, Google Calendar, and Dropbox.");
+          } else if (settled.status === "partial_failure") {
+            toast.warning("Publish stopped early: inspect completed and uncertain items below.");
+          }
+        } finally {
+          setPublishing(false);
+        }
+      }
     } catch (err) {
       setError(err instanceof KickoffApiError ? err.uiError : mapApiError({ code: "unknown" }));
     }
@@ -644,12 +672,27 @@ export function PlanScreen() {
 
       const runId = draft.runId || activeRunId || (await createAgentRun());
       setActiveRunId(runId);
+      cancelledPollRef.current = false;
 
-      const initial = await triggerAgentPublish({
-        runId,
-        planId: draft.planId,
-        revision: draft.serverRevision,
-      });
+      let initial: PublishOutcome;
+      try {
+        initial = await triggerAgentPublish({
+          runId,
+          planId: draft.planId,
+          revision: draft.serverRevision,
+        });
+      } catch (publishErr) {
+        if (!isAmbiguousPublishError(publishErr)) throw publishErr;
+        let recovered: Awaited<ReturnType<typeof fetchPlan>> | null = null;
+        try {
+          recovered = await fetchPlan(draft.planId, runId);
+        } catch {
+          throw publishErr;
+        }
+        if (!recovered.execution) throw publishErr;
+        setDraft(recovered.draft);
+        initial = recovered.execution;
+      }
       setOutcome(initial);
 
       const result = await pollPublishUntilSettled(draft.planId, runId, initial, 45);
