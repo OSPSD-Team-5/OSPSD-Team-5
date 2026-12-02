@@ -307,4 +307,71 @@ Kristie provisioned the Neon Postgres database `kickoff` and reported successful
 
 Once the UI build, API login flow and minimum Agent request/polling endpoints are available, Kristie will connect the hosting configuration. Verify in a browser that the original paths work, login and provider callbacks bind to the initiating session, and the Agent can use that session through the API. Check CSRF rejection, logout on both routes and the cache headers on user-specific success and error responses. [Hosted verification plan](https://nyu-cwf8604.slack.com/archives/C0C1QGG5R0F/p1795971268592529)
 
+### Track 4 draft and polling
+
+| Browser route | Service | Contract |
+| --- | --- | --- |
+| `POST /api/runs` | API | Create run authority for the current session. Returns `run_id`. |
+| `POST /agent/runs/{run_id}/turns` | Agent | Submit a handout or a clarification. Returns the persisted progress snapshot. |
+| `GET /agent/runs/{run_id}` | Agent | Return the progress snapshot. Each poll charges the user quota once and performs no run-state or token writes. |
+| `POST /agent/runs/{run_id}/cancel` | Agent | Mark the run cancelled. Any model response still in flight is discarded. |
+
+Forward each route with its full path. All four routes require the browser's
+`__session`; the three writes require `X-CSRF-Token`. The Agent presents its
+service identity when calling the API. For turns and cancellation it asks the API
+for an operation-scoped token. For progress it calls the API's internal read
+route using service identity and the current browser session; the API checks run
+ownership and revocation on every poll.
+
+Turn bodies use `turn_id` (a browser-generated UUID), `handout`, optional
+`members` and `clarification`, and `previous_turn_id`. Omit the previous ID for
+the first turn. Use the most recent ID from progress for a new turn. Repeating
+the latest `turn_id` returns its saved status. A stale predecessor returns
+`409`. Send the handout again with clarifications in this first flow.
+
+The snapshot contains `run_id`, `turn_id`, `status`, `draft`, `message`,
+`plan_id` and `revision`.
+Status is `idle`, `working`, `awaiting_input`, `awaiting_approval`,
+`interrupted`, or `cancelled`. A scripted hosting draft contains `assignment_title`,
+`tasks[]` (title, optional owner and due date), and `events[]` (title and
+offset-aware start/end). `message` contains a clarification question when
+`status=awaiting_input`. A displayed draft at this stage is for review.
+Saving an executable plan revision and recording approval belong to Track 2’s
+workflow API.
+
+The saved-plan adapter maps generated content to Track 2's plan shape. It
+assigns stable task and event IDs within the draft, leaves absent due dates
+and destinations unset, and passes the run ID and turn ID to the plan writer.
+With a plan writer, the Agent saves the first draft and progress returns the
+saved `plan_id` and `revision`. The browser loads
+that plan from `GET /api/plans/{plan_id}` and approves the displayed revision
+and digest. The fake plan API exercises this path in tests. The live writer
+will use #72's final creation and retry contract. Until then, the hosting
+probe uses the inline scripted draft.
+
+The API stores the latest turn ID and result by run and verified owner using
+migration `040_kickoff_agent_progress`. The Agent holds no database credential.
+Claim and completion are conditional updates. After a process exit, polling
+reports a 55-second expired claim as interrupted; a new turn can retry without
+reusing the interrupted turn ID. Logout blocks access through the original run.
+The stored draft remains owner-scoped for a later reopen flow.
+
+The request budget is 52 seconds. Model work gets at most 32 seconds and
+leaves nine seconds for the final API call. The scripted model accepts a
+title line followed by `Task: title` and optional
+`Event: title | 2030-01-04T15:00:00Z | 2030-01-04T15:30:00Z` lines.
+It generates a draft for the hosting probe without calling providers.
+
+From the repository root, start the Agent with
+`uv run uvicorn agent.main:app --host 0.0.0.0 --port "${PORT:-8080}" --no-access-log`.
+Build the separate Cloud Run image with `docker build --target agent .` from
+the repository root. Set `KICKOFF_MODEL_BACKEND=scripted`,
+`KICKOFF_API_BASE_URL` to the direct API origin, and
+`KICKOFF_API_AUDIENCE` to the value the API verifies as
+`KICKOFF_AGENT_AUDIENCE`. Set the API's `KICKOFF_AGENT_SUBJECT` to the Agent
+service account's subject. The Agent gets its identity token from Cloud Run
+metadata. `/health` checks process response and `/ready` checks local
+configuration. Hosted identity, routing, and database probes verify dependency
+access separately.
+
 For the external check, arrange course-staff test access where required. A student outside Team 5 follows the getting-started page, signs in, connects all three providers, completes a scenario, returns later and disconnects one provider. Record the tested revision, result and any fixes after the walkthrough.

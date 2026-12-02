@@ -10,11 +10,17 @@ COPY pyproject.toml uv.lock ./
 COPY packages/team5-calendar packages/team5-calendar
 RUN uv sync --frozen --no-dev --no-install-project --no-cache
 
-FROM python:3.14.2-slim-bookworm@sha256:e87711ef5c86aaeaa7031718a69db79d334d94c545c709583f651b8185870941
+FROM python:3.14.2-slim-bookworm@sha256:e87711ef5c86aaeaa7031718a69db79d334d94c545c709583f651b8185870941 AS runtime
 WORKDIR /service
 ENV PATH="/service/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY --from=build /service/.venv .venv
 COPY app app
 USER 10001:10001
 EXPOSE 8080
+
+FROM runtime AS agent
+COPY agent agent
+CMD ["sh", "-c", "exec uvicorn agent.main:app --host 0.0.0.0 --port \"${PORT:-8080}\" --workers 1 --no-access-log"]
+
+FROM runtime AS api
 CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port \"${PORT:-8080}\" --workers 1 --lifespan on --no-access-log"]

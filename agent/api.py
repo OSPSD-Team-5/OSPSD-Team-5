@@ -1,0 +1,187 @@
+"""Use the API's browser and scoped tool authorization over HTTPS."""
+
+import os
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from typing import Literal
+from urllib.parse import urlsplit
+from uuid import UUID
+
+import httpx
+from fastapi import HTTPException, Request
+from pydantic import BaseModel, ValidationError
+
+from app.kickoff_agent_contracts import Claim, RunProgress, StoredTurnResult, Turn
+
+CREDENTIAL_URL = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity"
+MESSAGE = {
+    401: "Sign in required.",
+    403: "Run authorization denied.",
+    404: "Run unavailable.",
+    409: "The run changed. Refresh progress before starting another turn.",
+    429: "Too many requests. Try again later.",
+}
+
+
+@dataclass(frozen=True)
+class Settings:
+    base_url: str
+    audience: str
+
+
+def settings() -> Settings:
+    base = os.getenv("KICKOFF_API_BASE_URL", "").rstrip("/")
+    audience = os.getenv("KICKOFF_API_AUDIENCE", "").strip()
+    try:
+        parsed = urlsplit(base)
+        allowed = parsed.port != 0 and (
+            parsed.scheme == "https"
+            or (
+                parsed.scheme == "http"
+                and parsed.hostname in {"localhost", "127.0.0.1", "::1"}
+            )
+        )
+    except ValueError:
+        raise HTTPException(503, "Agent API configuration is unavailable.") from None
+    if (
+        not allowed
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.path
+        or parsed.query
+        or parsed.fragment
+        or not audience
+    ):
+        raise HTTPException(503, "Agent API configuration is unavailable.")
+    return Settings(base, audience)
+
+
+class RunToken(BaseModel):
+    run_token: str
+
+
+class KickoffAPI:
+    def __init__(self, client: httpx.AsyncClient, identity: str) -> None:
+        self.client = client
+        self.service = {"Authorization": f"Bearer {identity}"}
+
+    @staticmethod
+    def _path(run_id: UUID) -> str:
+        return f"/api/internal/runs/{run_id}/agent-progress"
+
+    def _browser(self, request: Request, *, write: bool) -> dict[str, str]:
+        cookie = request.cookies.get("__session")
+        if not cookie:
+            raise HTTPException(401, "Sign in required.")
+        headers = {**self.service, "Cookie": f"__session={cookie}"}
+        if write:
+            values = request.headers.getlist("x-csrf-token")
+            if len(values) != 1 or not values[0]:
+                raise HTTPException(403, "A valid CSRF token is required.")
+            headers["X-CSRF-Token"] = values[0]
+        return headers
+
+    async def _call[T: BaseModel](
+        self,
+        method: str,
+        path: str,
+        headers: dict[str, str],
+        schema: type[T],
+        payload: str | None = None,
+    ) -> T:
+        if payload is not None:
+            headers = {**headers, "Content-Type": "application/json"}
+        try:
+            result = await self.client.request(
+                method, path, headers=headers, content=payload
+            )
+        except httpx.HTTPError:
+            raise HTTPException(503, "The Kickoff API is unavailable.") from None
+        if result.status_code in MESSAGE:
+            wait = result.headers.get("Retry-After", "")
+            retry = (
+                {"Retry-After": wait}
+                if result.status_code == 429 and wait.isascii() and wait.isdigit()
+                else None
+            )
+            raise HTTPException(
+                result.status_code, MESSAGE[result.status_code], headers=retry
+            )
+        try:
+            result.raise_for_status()
+            return schema.model_validate_json(result.content)
+        except httpx.HTTPError, ValidationError:
+            raise HTTPException(503, "The Kickoff API is unavailable.") from None
+
+    async def _authorize(
+        self, request: Request, run_id: UUID, operation: Literal["chat", "cancel"]
+    ) -> dict[str, str]:
+        token = await self._call(
+            "POST",
+            f"/api/internal/runs/{run_id}/authorize/{operation}",
+            self._browser(request, write=True),
+            RunToken,
+        )
+        return {**self.service, "X-Kickoff-Run-Token": token.run_token}
+
+    async def progress(self, request: Request, run_id: UUID) -> RunProgress:
+        return await self._call(
+            "GET", self._path(run_id), self._browser(request, write=False), RunProgress
+        )
+
+    async def claim(
+        self, request: Request, run_id: UUID, turn: Turn
+    ) -> tuple[Claim, dict[str, str]]:
+        headers = await self._authorize(request, run_id, "chat")
+        claim = await self._call(
+            "POST",
+            self._path(run_id) + "/claim",
+            headers,
+            Claim,
+            turn.model_dump_json(),
+        )
+        return claim, headers
+
+    async def finish(
+        self,
+        run_id: UUID,
+        turn_id: UUID,
+        result: StoredTurnResult,
+        headers: dict[str, str],
+    ) -> RunProgress:
+        return await self._call(
+            "PUT",
+            f"{self._path(run_id)}/turns/{turn_id}",
+            headers,
+            RunProgress,
+            result.model_dump_json(exclude_none=True),
+        )
+
+    async def cancel(self, request: Request, run_id: UUID) -> RunProgress:
+        headers = await self._authorize(request, run_id, "cancel")
+        return await self._call(
+            "POST", self._path(run_id) + "/cancel", headers, RunProgress
+        )
+
+
+async def get_api(request: Request) -> AsyncIterator[KickoffAPI]:
+    if not request.cookies.get("__session"):
+        raise HTTPException(401, "Sign in required.")
+    config = settings()
+    async with httpx.AsyncClient(
+        base_url=config.base_url, timeout=8.0, trust_env=False
+    ) as client:
+        try:
+            response = await client.get(
+                CREDENTIAL_URL,
+                params={"audience": config.audience, "format": "full"},
+                headers={"Metadata-Flavor": "Google"},
+            )
+            response.raise_for_status()
+            identity = response.text.strip()
+            if not identity:
+                raise ValueError
+        except httpx.HTTPError, ValueError:
+            raise HTTPException(503, "Agent service identity is unavailable.") from None
+        client.cookies.clear()
+        yield KickoffAPI(client, identity)
