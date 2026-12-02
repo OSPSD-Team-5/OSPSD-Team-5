@@ -19,6 +19,8 @@ from app.kickoff_agent_contracts import (
     StoredTurnResult,
     Turn,
 )
+from app.kickoff_plans import PlanErrorResponse, PlanExecution
+from app.kickoff_publish import PublishRequest
 
 CREDENTIAL_URL = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity"
 MESSAGE = {
@@ -73,6 +75,12 @@ class APITransportError(HTTPException):
         super().__init__(503, "The Kickoff API is unavailable.")
 
 
+class PublishRejected(Exception):
+    def __init__(self, status: int, body: PlanErrorResponse) -> None:
+        self.status = status
+        self.body = body
+
+
 class KickoffAPI:
     def __init__(self, client: httpx.AsyncClient, identity: str) -> None:
         self.client = client
@@ -100,6 +108,8 @@ class KickoffAPI:
         path: str,
         headers: dict[str, str],
         payload: str | None = None,
+        *,
+        timeout: httpx.Timeout | None = None,
     ) -> httpx.Response:
         if payload is not None:
             headers = {**headers, "Content-Type": "application/json"}
@@ -109,6 +119,7 @@ class KickoffAPI:
                 path,
                 headers=headers,
                 content=payload,
+                timeout=self.client.timeout if timeout is None else timeout,
             )
         except httpx.HTTPError:
             raise APITransportError from None
@@ -146,7 +157,7 @@ class KickoffAPI:
         self,
         request: Request,
         run_id: UUID,
-        operation: Literal["chat", "cancel"],
+        operation: Literal["chat", "cancel", "publish"],
     ) -> dict[str, str]:
         token = await self._call(
             "POST",
@@ -189,6 +200,30 @@ class KickoffAPI:
             # The API uses the run and turn as the draft's idempotency key.
             response = await self._send("POST", path, grant, payload)
         return self._decode(response, PlanReference)
+
+    async def publish(
+        self,
+        request: Request,
+        run_id: UUID,
+        plan_id: UUID,
+        body: PublishRequest,
+    ) -> PlanExecution:
+        grant = await self._authorize(request, run_id, "publish")
+        response = await self._send(
+            "POST",
+            f"/api/internal/runs/{run_id}/plans/{plan_id}/publish",
+            grant,
+            body.model_dump_json(),
+            timeout=httpx.Timeout(50, connect=5),
+        )
+        if response.status_code in (409, 503):
+            try:
+                problem = PlanErrorResponse.model_validate_json(response.content)
+            except ValidationError:
+                pass
+            else:
+                raise PublishRejected(response.status_code, problem)
+        return self._decode(response, PlanExecution)
 
     async def finish(
         self,

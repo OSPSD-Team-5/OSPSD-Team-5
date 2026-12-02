@@ -25,6 +25,7 @@ from app.kickoff_agent_contracts import Turn, TurnResult
 from app.kickoff_sessions import SessionStore
 from app.main import app
 from tests.kickoff_fixtures import ORIGIN, GoogleStub, browser
+from tests.kickoff_plan_fixtures import LIST, Providers, sign_in
 from tests.test_kickoff_run_access import service_token
 
 HANDOUT = "Kickoff fixture\nTask: Read the rubric\nEvent: Review | 2030-01-04T15:00:00Z | 2030-01-04T15:30:00Z"
@@ -238,6 +239,110 @@ def test_draft_save_recovers_a_lost_response_without_creating_another_plan(
         "status": "awaiting_approval",
         "plan": {"plan_id": result["plan_id"], "revision": 1},
     }
+
+
+def test_scripted_draft_edit_approve_and_publish(
+    agent_client: TestClient,
+    google: GoogleStub,
+    store: SessionStore,
+    providers: Providers,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = sign_in(google, store, providers)
+    headers = {
+        **user.write(),
+        "Cookie": f"__session={user.client.cookies['__session']}",
+    }
+    run_path = f"/agent/runs/{user.run}"
+    draft = agent_client.post(
+        run_path + "/turns",
+        json={"turn_id": str(uuid4()), "handout": HANDOUT},
+        headers=headers,
+    )
+    assert draft.status_code == 200, draft.text
+    progress = draft.json()
+    assert progress["status"] == "awaiting_approval" and progress["draft"] is None
+    plan_id = progress["plan_id"]
+    plan_path = f"/api/plans/{plan_id}"
+    publish_path = f"{run_path}/plans/{plan_id}/publish"
+    saved = user.client.get(plan_path).json()
+    assert saved["revision"] == progress["revision"] == 1
+
+    edited = user.client.post(
+        plan_path + "/revisions",
+        headers=user.write(),
+        json={
+            "base_revision": saved["revision"],
+            "plan": {
+                **saved["plan"],
+                "assignment_title": "Edited kickoff",
+                "trello_list_id": LIST,
+                "summary_folder": "/Kickoff/Review",
+            },
+        },
+    )
+    assert edited.status_code == 201, edited.text
+    revision = edited.json()
+    assert providers.writes() == 0
+    denied = agent_client.post(publish_path, headers=headers, json={"revision": 2})
+    assert denied.status_code == 409
+    assert denied.json()["error"]["code"] == "approval_required"
+    assert providers.writes() == 0
+
+    approved = user.client.post(
+        plan_path + "/approval",
+        headers=user.write(),
+        json={"revision": revision["revision"], "digest": revision["digest"]},
+    )
+    assert approved.status_code == 200 and approved.json()["approved"]
+    stale = agent_client.post(publish_path, headers=headers, json={"revision": 1})
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "approval_required"
+    invalid_csrf = agent_client.post(
+        publish_path,
+        headers={**headers, "X-CSRF-Token": "invalid"},
+        json={"revision": 2},
+    )
+    assert invalid_csrf.status_code == 403
+    assert providers.writes() == 0
+
+    original = httpx.ASGITransport.handle_async_request
+    attempts = 0
+
+    async def lose_publish_response(
+        transport: httpx.ASGITransport, request: httpx.Request
+    ) -> httpx.Response:
+        nonlocal attempts
+        response = await original(transport, request)
+        if request.url.path == f"/api/internal/runs/{user.run}/plans/{plan_id}/publish":
+            assert "Cookie" not in request.headers
+            attempts += 1
+            if attempts == 1:
+                assert response.status_code == 200
+                await response.aclose()
+                raise httpx.ReadError("Lost response", request=request)
+        return response
+
+    monkeypatch.setattr(
+        httpx.ASGITransport, "handle_async_request", lose_publish_response
+    )
+    lost = agent_client.post(publish_path, headers=headers, json={"revision": 2})
+    assert lost.status_code == 503
+    assert lost.headers["cache-control"] == "private, no-store"
+    assert attempts == 1
+
+    execution = user.client.get(plan_path).json()["execution"]
+    assert execution["status"] == "succeeded"
+    assert execution["revision"] == 2
+    assert [item["status"] for item in execution["items"]] == ["created"] * 3
+    assert providers.cards == ["Read the rubric"]
+    assert providers.events == ["Review"]
+    folder, _, markdown = providers.summaries[0]
+    assert folder == "/Kickoff/Review" and "Edited kickoff" in markdown
+    repeated = agent_client.post(publish_path, headers=headers, json={"revision": 2})
+    assert repeated.status_code == 200
+    assert repeated.json() == execution
+    assert attempts == 2 and providers.writes() == 3
 
 
 def test_agent_denies_wrong_owner_missing_csrf_and_revoked_session(

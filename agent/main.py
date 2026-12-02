@@ -12,7 +12,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from agent.api import KickoffAPI, get_api, settings
+from agent.api import KickoffAPI, PublishRejected, get_api, settings
 from agent.gemini_model import GeminiDraftModel
 from agent.model import Model, ScriptedModel
 from agent.plan_adapter import to_plan
@@ -25,6 +25,8 @@ from app.kickoff_agent_contracts import (
     TurnInterrupted,
     TurnResult,
 )
+from app.kickoff_plans import PLAN_ERRORS, PlanExecution
+from app.kickoff_publish import PublishRequest
 
 REQUEST_SECONDS = 52
 MODEL_SECONDS = 32
@@ -147,3 +149,19 @@ async def turn(
 @app.post("/agent/runs/{run_id}/cancel")
 async def cancel(run_id: UUID, request: Request, api: API) -> RunProgress:
     return await api.cancel(request, run_id)
+
+
+@app.post(
+    "/agent/runs/{run_id}/plans/{plan_id}/publish",
+    response_model=PlanExecution,
+    responses=PLAN_ERRORS,
+)
+async def publish(
+    run_id: UUID, plan_id: UUID, body: PublishRequest, request: Request, api: API
+) -> PlanExecution | JSONResponse:
+    try:
+        return await api.publish(request, run_id, plan_id, body)
+    except PublishRejected as error:
+        return JSONResponse(
+            status_code=error.status, content=error.body.model_dump(mode="json")
+        )
