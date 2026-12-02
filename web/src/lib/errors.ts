@@ -8,6 +8,8 @@ export type ApiErrorCode =
   | "destination_unavailable"
   | "provider_uncertain"
   | "session_ended"
+  | "conflict"
+  | "rate_limited"
   | "unauthorized"
   | "network_error"
   | "unknown";
@@ -41,7 +43,7 @@ const STEP_TO_PROVIDER: Partial<Record<WorkflowStep, "trello" | "calendar" | "dr
 const ERROR_COPY: Record<ApiErrorCode, { title: string; guidance: string }> = {
   invalid_input: {
     title: "Check the form fields",
-    guidance: "Use a non-empty title (1 to 256 characters) and an end time after the start time.",
+    guidance: "Verify required fields, date ranges, and folder paths, then try again.",
   },
   not_found: {
     title: "Record not found",
@@ -78,6 +80,14 @@ const ERROR_COPY: Record<ApiErrorCode, { title: string; guidance: string }> = {
   session_ended: {
     title: "Session ended during publish",
     guidance: "Sign in again on Connections and inspect any items already created before retrying.",
+  },
+  conflict: {
+    title: "Plan changed on the server",
+    guidance: "Reload the latest revision to review changes before saving or approving.",
+  },
+  rate_limited: {
+    title: "Too many requests",
+    guidance: "Wait a few seconds before trying again.",
   },
   provider_error: {
     title: "External service failed",
@@ -159,6 +169,8 @@ function isApiErrorCode(code: string): code is ApiErrorCode {
     code === "destination_unavailable" ||
     code === "provider_uncertain" ||
     code === "session_ended" ||
+    code === "conflict" ||
+    code === "rate_limited" ||
     code === "unauthorized" ||
     code === "network_error" ||
     code === "unknown"
@@ -174,6 +186,8 @@ function normalizeErrorCode(
   if (httpStatus === 400 || httpStatus === 422) return "invalid_input";
   if (httpStatus === 403) return "access_denied";
   if (httpStatus === 404) return "not_found";
+  if (httpStatus === 409) return "conflict";
+  if (httpStatus === 429) return "rate_limited";
   if (httpStatus === 503) return "provider_unavailable";
   if (httpStatus && httpStatus >= 500) return "provider_error";
   return "unknown";

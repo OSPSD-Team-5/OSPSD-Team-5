@@ -39,6 +39,18 @@ jobs:
           uv run mypy scripts/verify_put_live.py
           uv run mypy scripts/check_calendar_wheel.py
           uv run mypy scripts/verify_calendar_package_live.py
+          uv run mypy scripts/prepare_hosting.py
+          uv run mypy scripts/verify_hosting_routes.py
+          uv run mypy scripts/verify_kickoff_workload.py
+          uv run mypy scripts/configure_kickoff_secret.py
+          uv run mypy scripts/initialize_kickoff_schema.py
+          uv run mypy scripts/upgrade_kickoff_schema.py
+          uv run mypy scripts/check_kickoff_release.py
+          uv run mypy scripts/prepare_kickoff_migrations.py
+          uv run mypy scripts/run_kickoff_migrations.py
+          uv run mypy scripts/check_kickoff_images.py
+      - name: Validate M2 release draft (offline references only)
+        run: uv run python -m scripts.check_kickoff_release infra/kickoff-release.example.json
       - name: Locate PostgreSQL for the migration test
         # The runner image ships PostgreSQL; tests/test_kickoff_postgres.py
         # starts its own disposable cluster from these binaries.
@@ -59,12 +71,36 @@ jobs:
           tests/test_shared_conformance.py::TestGoogleCalendarServiceConformance
           tests/test_shared_conformance.py::TestHttpCalendarServiceConformance
 
+  container-images:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+      - run: uv sync --frozen
+      - name: Build and smoke local API and migration images
+        run: >-
+          uv run python -m scripts.check_kickoff_images --execute
+          --output "${{ runner.temp }}/kickoff-image-checks.json"
+      - name: Save scoped image-check results
+        uses: actions/upload-artifact@v4
+        with:
+          name: kickoff-image-checks-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/kickoff-image-checks.json
+          if-no-files-found: error
+          retention-days: 7
+
   infrastructure:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        directory: [infra, infra/ci, infra/observability]
+        directory: [infra, infra/ci, infra/observability, infra/agent, infra/kickoff-api]
     env:
       TF_IN_AUTOMATION: "true"
     steps:
@@ -82,5 +118,4 @@ jobs:
       - name: Validate Terraform
         run: terraform -chdir=${{ matrix.directory }} validate -no-color
       - name: Run Terraform tests
-        if: matrix.directory == 'infra' || matrix.directory == 'infra/ci' || matrix.directory == 'infra/observability'
         run: terraform -chdir=${{ matrix.directory }} test -no-color

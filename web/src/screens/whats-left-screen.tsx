@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { mapApiError } from "@/lib/errors";
 import {
   avatarToneClass,
+  calendarDayKey,
   cn,
   formatDateTime,
   formatDayHeading,
@@ -26,10 +27,10 @@ const QUICK_CUTOFFS = [
   { label: "Wed Dec 2", date: "2026-12-02" },
 ] as const;
 
-function groupByDay(items: WhatsLeftItem[]): Array<[string, WhatsLeftItem[]]> {
+function groupByDay(items: WhatsLeftItem[], timeZone: string): Array<[string, WhatsLeftItem[]]> {
   const buckets = new Map<string, WhatsLeftItem[]>();
   for (const item of items) {
-    const dayKey = item.dueAt.slice(0, 10);
+    const dayKey = calendarDayKey(item.dueAt, timeZone);
     const list = buckets.get(dayKey) ?? [];
     list.push(item);
     buckets.set(dayKey, list);
@@ -69,10 +70,13 @@ export function WhatsLeftScreen() {
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    setSubmitted({
-      cutoffDate: cutoffInput.trim() || "2026-12-01",
-      question: questionInput.trim() || `What's left before ${cutoffInput}?`,
-    });
+    const nextCutoff = cutoffInput.trim() || "2026-12-01";
+    const nextQuestion = questionInput.trim() || `What's left before ${nextCutoff}?`;
+    if (nextCutoff === submitted.cutoffDate && nextQuestion === submitted.question) {
+      void query.refetch();
+      return;
+    }
+    setSubmitted({ cutoffDate: nextCutoff, question: nextQuestion });
   }
 
   function applyQuickCutoff(date: string, label: string) {
@@ -89,7 +93,13 @@ export function WhatsLeftScreen() {
         ? mapApiError({ code: "unknown" })
         : null;
 
-  const grouped = query.data ? groupByDay(query.data.items) : [];
+  const grouped = query.data ? groupByDay(query.data.items, timezone) : [];
+  const hasIncompleteSources = Boolean(
+    query.data &&
+    (query.data.unconfirmed.length > 0 ||
+      query.data.missingProviders.length > 0 ||
+      query.data.unavailableProviders.length > 0),
+  );
 
   return (
     <div className="flex flex-1 flex-col">
@@ -149,6 +159,7 @@ export function WhatsLeftScreen() {
                 <input
                   id="whats-left-question"
                   type="text"
+                  maxLength={500}
                   value={questionInput}
                   onChange={(event) => setQuestionInput(event.target.value)}
                   className="border-border bg-surface text-foreground focus:border-primary/50 focus:ring-primary/15 h-9 w-full rounded-lg border pr-3 pl-8 text-[13px] focus:ring-2 focus:outline-none"
@@ -242,18 +253,33 @@ export function WhatsLeftScreen() {
               </div>
 
               {grouped.length === 0 ? (
-                <div className="flex flex-col items-center gap-2 py-12 text-center">
-                  <span className="bg-primary-surface text-primary flex size-9 items-center justify-center rounded-full">
-                    <CheckCircle2 className="size-4.5" />
-                  </span>
-                  <p className="text-foreground text-sm font-semibold">
-                    All clear before this date
-                  </p>
-                  <p className="text-muted-foreground max-w-sm text-xs">
-                    No open Trello cards or Google Calendar milestones are due on or before{" "}
-                    <span className="font-mono">{query.data.cutoffDate}</span>.
-                  </p>
-                </div>
+                hasIncompleteSources ? (
+                  query.data.unconfirmed.length === 0 ? (
+                    <div className="flex flex-col items-center gap-2 py-10 text-center">
+                      <p className="text-foreground text-sm font-semibold">
+                        No confirmed items loaded
+                      </p>
+                      <p className="text-muted-foreground max-w-sm text-xs">
+                        Some connected sources were skipped or unavailable. Reconnect or retry above
+                        for a complete picture through{" "}
+                        <span className="font-mono">{query.data.cutoffDate}</span>.
+                      </p>
+                    </div>
+                  ) : null
+                ) : (
+                  <div className="flex flex-col items-center gap-2 py-12 text-center">
+                    <span className="bg-primary-surface text-primary flex size-9 items-center justify-center rounded-full">
+                      <CheckCircle2 className="size-4.5" />
+                    </span>
+                    <p className="text-foreground text-sm font-semibold">
+                      All clear before this date
+                    </p>
+                    <p className="text-muted-foreground max-w-sm text-xs">
+                      No open Trello cards or Google Calendar milestones are due on or before{" "}
+                      <span className="font-mono">{query.data.cutoffDate}</span>.
+                    </p>
+                  </div>
+                )
               ) : (
                 <div className="flex flex-col gap-6">
                   {grouped.map(([day, items]) => (

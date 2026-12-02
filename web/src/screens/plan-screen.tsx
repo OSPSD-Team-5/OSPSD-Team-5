@@ -221,7 +221,14 @@ function createTurnUuid(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
   }
-  return "00000000-0000-4000-8000-000000000001";
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    crypto.getRandomValues(bytes);
+  }
+  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
+  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 function isAmbiguousPublishError(err: unknown): boolean {
@@ -269,6 +276,33 @@ export function PlanScreen() {
   const [showMarkdownPreview, setShowMarkdownPreview] = useState(false);
   const viewEpochRef = useRef(0);
   const activePlanIdRef = useRef<string | null>(null);
+  const editVersionRef = useRef(0);
+  const itemIdSeqRef = useRef(1);
+  const authModeKey = `${previewMode ? "demo" : "live"}:${session.authenticated ? (session.user?.id ?? "auth") : "anon"}`;
+  const prevAuthModeKeyRef = useRef(authModeKey);
+
+  useEffect(() => {
+    if (prevAuthModeKeyRef.current !== authModeKey) {
+      prevAuthModeKeyRef.current = authModeKey;
+      viewEpochRef.current += 1;
+      activePlanIdRef.current = null;
+      editVersionRef.current += 1;
+      setDraft(null);
+      setOutcome(null);
+      setApprovedRevision(null);
+      setHasUnsavedChanges(false);
+      setInvalidatedByEdit(false);
+      setDrafting(false);
+      setPublishing(false);
+      setApproving(false);
+      setSavingRevision(false);
+      setActiveRunId(null);
+      setAgentProgress(null);
+      setClarificationInput("");
+      setError(null);
+      setEditingHandout(false);
+    }
+  }, [authModeKey]);
 
   useEffect(
     () => () => {
@@ -348,6 +382,7 @@ export function PlanScreen() {
   }
 
   function mutateDraft(updater: (current: DraftPlan) => DraftPlan) {
+    editVersionRef.current += 1;
     setDraft((current) => {
       if (!current) return current;
       const next = updater(current);
@@ -431,16 +466,32 @@ export function PlanScreen() {
     current: PublishOutcome,
     remaining: number,
     epoch: number,
+    consecutiveErrors = 0,
   ): Promise<PublishOutcome | null> {
     if (!isCurrentPlanView(epoch, planId)) return null;
     if (current.status !== "running" || remaining <= 0) return current;
     await sleepMs(1200);
     if (!isCurrentPlanView(epoch, planId)) return null;
-    const polled = await fetchPlan(planId, runId);
-    if (!isCurrentPlanView(epoch, planId)) return null;
-    const next = polled.execution ?? current;
-    setOutcome(next);
-    return pollPublishUntilSettled(planId, runId, next, remaining - 1, epoch);
+    try {
+      const polled = await fetchPlan(planId, runId);
+      if (!isCurrentPlanView(epoch, planId)) return null;
+      const next = polled.execution ?? current;
+      setOutcome(next);
+      return pollPublishUntilSettled(planId, runId, next, remaining - 1, epoch, 0);
+    } catch (pollErr) {
+      if (!isCurrentPlanView(epoch, planId)) return null;
+      if (isAmbiguousPublishError(pollErr) && consecutiveErrors < 2) {
+        return pollPublishUntilSettled(
+          planId,
+          runId,
+          current,
+          remaining - 1,
+          epoch,
+          consecutiveErrors + 1,
+        );
+      }
+      throw pollErr;
+    }
   }
 
   async function handleDraft(clarification?: string) {
@@ -473,19 +524,40 @@ export function PlanScreen() {
 
       const previousTurnId =
         clarification && agentProgress?.runId === runId ? agentProgress.turnId : null;
-      const initial = await submitAgentTurn({
-        runId,
-        turnId: createTurnUuid(),
-        previousTurnId,
-        handout,
-        members: memberOptions,
-        clarification: clarification ?? null,
-      });
+      let initial: AgentProgress;
+      try {
+        initial = await submitAgentTurn({
+          runId,
+          turnId: createTurnUuid(),
+          previousTurnId,
+          handout,
+          members: memberOptions,
+          clarification: clarification ?? null,
+        });
+      } catch (turnErr) {
+        if (!isCurrentView(epoch)) return;
+        if (!isAmbiguousPublishError(turnErr)) throw turnErr;
+        try {
+          initial = await pollAgentRun(runId);
+        } catch {
+          throw turnErr;
+        }
+      }
       if (!isCurrentView(epoch)) return;
       setAgentProgress(initial);
 
       const progress = await pollAgentUntilSettled(runId, initial, 45, epoch);
       if (!progress || !isCurrentView(epoch)) return;
+      if (progress.status === "working") {
+        setError({
+          code: "provider_unavailable",
+          title: "Still drafting on the server",
+          guidance: "The draft is still running. Wait a moment or try drafting again.",
+          retryable: true,
+          leftovers: [],
+        });
+        return;
+      }
       if (clarification) setClarificationInput("");
       await applyAgentProgress(progress, epoch);
     } catch (err) {
@@ -502,10 +574,12 @@ export function PlanScreen() {
 
   async function handleCancelDraft() {
     if (!activeRunId) return;
+    const runIdToCancel = activeRunId;
     const epoch = viewEpochRef.current + 1;
     viewEpochRef.current = epoch;
+    setActiveRunId(null);
     try {
-      const progress = await cancelAgentRun(activeRunId);
+      const progress = await cancelAgentRun(runIdToCancel);
       if (!isCurrentView(epoch)) return;
       setAgentProgress(progress);
       toast.info("Cancelled drafting run.");
@@ -521,6 +595,13 @@ export function PlanScreen() {
     const epoch = viewEpochRef.current + 1;
     viewEpochRef.current = epoch;
     activePlanIdRef.current = planId;
+    editVersionRef.current += 1;
+    setDrafting(false);
+    setPublishing(false);
+    setApproving(false);
+    setSavingRevision(false);
+    setActiveRunId(null);
+    setAgentProgress(null);
     setError(null);
     try {
       const snapshot = await fetchPlan(planId);
@@ -541,6 +622,14 @@ export function PlanScreen() {
             toast.success("Published to Trello, Google Calendar, and Dropbox.");
           } else if (settled.status === "partial_failure") {
             toast.warning("Publish stopped early: inspect completed and uncertain items below.");
+          } else {
+            setError({
+              code: "provider_unavailable",
+              title: "Publish is still running",
+              guidance: "Use Check status below to refresh progress before starting anything new.",
+              retryable: true,
+              leftovers: [],
+            });
           }
         } finally {
           if (isCurrentPlanView(epoch, planId)) setPublishing(false);
@@ -552,32 +641,45 @@ export function PlanScreen() {
     }
   }
 
-  async function persistServerRevision(current: DraftPlan): Promise<DraftPlan> {
-    if (!current.planId || current.serverRevision == null) return current;
+  async function persistServerRevision(
+    current: DraftPlan,
+    epoch: number,
+    editVersion: number,
+  ): Promise<DraftPlan | null> {
+    const planId = current.planId;
+    if (!planId || current.serverRevision == null) return current;
     setSavingRevision(true);
     try {
       const snapshot = await savePlanRevision({
-        planId: current.planId,
+        planId,
         baseRevision: current.serverRevision,
         plan: current,
       });
+      if (!isCurrentPlanView(epoch, planId) || editVersionRef.current !== editVersion) {
+        return null;
+      }
       setDraft(snapshot.draft);
       setOutcome(snapshot.execution);
       setHasUnsavedChanges(false);
       void queryClient.invalidateQueries({ queryKey: ["kickoff", "plans"] });
       return snapshot.draft;
     } finally {
-      setSavingRevision(false);
+      if (isCurrentPlanView(epoch, planId)) setSavingRevision(false);
     }
   }
 
   async function handleSaveChanges() {
-    if (!draft || !isServerPlan) return;
+    if (!draft || !isServerPlan || !draft.planId) return;
+    const epoch = viewEpochRef.current;
+    const planId = draft.planId;
+    const editVersion = editVersionRef.current;
     setError(null);
     try {
-      const saved = await persistServerRevision(draft);
+      const saved = await persistServerRevision(draft, epoch, editVersion);
+      if (!saved || !isCurrentPlanView(epoch, planId)) return;
       toast.success(`Saved revision ${saved.serverRevision}.`);
     } catch (err) {
+      if (!isCurrentPlanView(epoch, planId)) return;
       setError(err instanceof KickoffApiError ? err.uiError : mapApiError({ code: "unknown" }));
     }
   }
@@ -594,20 +696,26 @@ export function PlanScreen() {
       return;
     }
 
-    if (!checked) {
-      setDraft((current) => (current ? { ...current, serverApproved: false } : current));
-      return;
-    }
+    if (!checked || !draft.planId) return;
 
+    const epoch = viewEpochRef.current;
+    const planId = draft.planId;
+    const editVersion = editVersionRef.current;
     setError(null);
     setApproving(true);
     try {
-      const needsDestinationRebind = (draft.destinations ?? []).some(
-        (dest) => !dest.id || !dest.label || !dest.accountId,
-      );
+      const needsDestinationRebind =
+        error?.code === "destination_unavailable" ||
+        error?.code === "reconnect_required" ||
+        (draft.destinations ?? []).some((dest) => !dest.id || !dest.label || !dest.accountId);
       const latest =
-        hasUnsavedChanges || needsDestinationRebind ? await persistServerRevision(draft) : draft;
+        hasUnsavedChanges || needsDestinationRebind
+          ? await persistServerRevision(draft, epoch, editVersion)
+          : draft;
 
+      if (!latest || !isCurrentPlanView(epoch, planId) || editVersionRef.current !== editVersion) {
+        return;
+      }
       if (!latest.planId || latest.serverRevision == null || !latest.serverDigest) {
         throw new KickoffApiError(mapApiError({ code: "unknown" }));
       }
@@ -617,15 +725,17 @@ export function PlanScreen() {
         digest: latest.serverDigest,
         runId: latest.runId,
       });
+      if (!isCurrentPlanView(epoch, planId) || editVersionRef.current !== editVersion) return;
       setDraft(approved.draft);
       setOutcome(approved.execution);
       setHasUnsavedChanges(false);
       setInvalidatedByEdit(false);
       void queryClient.invalidateQueries({ queryKey: ["kickoff", "plans"] });
     } catch (err) {
+      if (!isCurrentPlanView(epoch, planId)) return;
       setError(err instanceof KickoffApiError ? err.uiError : mapApiError({ code: "unknown" }));
     } finally {
-      setApproving(false);
+      if (isCurrentPlanView(epoch, planId)) setApproving(false);
     }
   }
 
@@ -637,12 +747,18 @@ export function PlanScreen() {
   }
 
   function addTask() {
+    if (draft && draft.tasks.length >= 50) {
+      toast.error("A plan can contain at most 50 Trello tasks.");
+      return;
+    }
+    const seq = itemIdSeqRef.current;
+    itemIdSeqRef.current += 1;
     mutateDraft((current) => ({
       ...current,
       tasks: [
         ...current.tasks,
         {
-          id: `task-${Date.now()}`,
+          id: `task-${Date.now()}-${seq}`,
           title: "New deliverable",
           owner: memberOptions[0] ?? "Unassigned",
           dueDate: "2026-12-01",
@@ -666,12 +782,18 @@ export function PlanScreen() {
   }
 
   function addEvent() {
+    if (draft && draft.events.length >= 50) {
+      toast.error("A plan can contain at most 50 Calendar milestones.");
+      return;
+    }
+    const seq = itemIdSeqRef.current;
+    itemIdSeqRef.current += 1;
     mutateDraft((current) => ({
       ...current,
       events: [
         ...current.events,
         {
-          id: `event-${Date.now()}`,
+          id: `event-${Date.now()}-${seq}`,
           title: "Team check-in",
           start: "2026-11-30T19:00:00Z",
           end: "2026-11-30T19:45:00Z",
@@ -689,7 +811,8 @@ export function PlanScreen() {
 
   async function handlePublish() {
     if (!draft || !currentRevision || !isApproved) return;
-    const epoch = viewEpochRef.current;
+    const epoch = viewEpochRef.current + 1;
+    viewEpochRef.current = epoch;
     const planId = draft.planId ?? null;
     setError(null);
     setPublishing(true);
@@ -750,6 +873,14 @@ export function PlanScreen() {
         toast.success("Published to Trello, Google Calendar, and Dropbox.");
       } else if (result.status === "partial_failure") {
         toast.warning("Publish stopped early: inspect completed and uncertain items below.");
+      } else {
+        setError({
+          code: "provider_unavailable",
+          title: "Publish is still running",
+          guidance: "Use Check status below to refresh progress before starting anything new.",
+          retryable: true,
+          leftovers: [],
+        });
       }
     } catch (err) {
       if (planId ? !isCurrentPlanView(epoch, planId) : !isCurrentView(epoch)) return;
@@ -762,6 +893,50 @@ export function PlanScreen() {
       if (planId ? isCurrentPlanView(epoch, planId) : isCurrentView(epoch)) {
         setPublishing(false);
       }
+    }
+  }
+
+  async function handleCheckPublishStatus() {
+    if (!draft?.planId || publishing) return;
+    const planId = draft.planId;
+    const epoch = viewEpochRef.current + 1;
+    viewEpochRef.current = epoch;
+    activePlanIdRef.current = planId;
+    setError(null);
+    setPublishing(true);
+    try {
+      const snapshot = await fetchPlan(planId, draft.runId);
+      if (!isCurrentPlanView(epoch, planId)) return;
+      setDraft(snapshot.draft);
+      if (!snapshot.execution) return;
+      setOutcome(snapshot.execution);
+      const settled = await pollPublishUntilSettled(
+        planId,
+        draft.runId,
+        snapshot.execution,
+        45,
+        epoch,
+      );
+      if (!settled || !isCurrentPlanView(epoch, planId)) return;
+      void queryClient.invalidateQueries({ queryKey: ["kickoff", "plans"] });
+      if (settled.status === "succeeded") {
+        toast.success("Published to Trello, Google Calendar, and Dropbox.");
+      } else if (settled.status === "partial_failure") {
+        toast.warning("Publish stopped early: inspect completed and uncertain items below.");
+      } else {
+        setError({
+          code: "provider_unavailable",
+          title: "Publish is still running",
+          guidance: "Use Check status below to refresh progress before starting anything new.",
+          retryable: true,
+          leftovers: [],
+        });
+      }
+    } catch (err) {
+      if (!isCurrentPlanView(epoch, planId)) return;
+      setError(err instanceof KickoffApiError ? err.uiError : mapApiError({ code: "unknown" }));
+    } finally {
+      if (isCurrentPlanView(epoch, planId)) setPublishing(false);
     }
   }
 
@@ -1266,6 +1441,16 @@ export function PlanScreen() {
                 </div>
 
                 <div className="flex items-center gap-2">
+                  {outcome.status === "running" && !publishing && draft.planId ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void handleCheckPublishStatus()}
+                    >
+                      <RotateCcw />
+                      Check status
+                    </Button>
+                  ) : null}
                   <Button variant="outline" size="sm" onClick={() => void handleCopyLinks()}>
                     <Copy />
                     Copy links
@@ -1276,11 +1461,58 @@ export function PlanScreen() {
                 </div>
               </div>
 
+              {error ? (
+                <Alert
+                  tone="destructive"
+                  title={error.title}
+                  description={error.guidance}
+                  action={
+                    outcome.status === "running" && draft.planId ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={publishing}
+                        onClick={() => void handleCheckPublishStatus()}
+                      >
+                        Check status
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              ) : null}
+
+              {outcome.status === "partial_failure" && (outcome.failureCode || outcome.failedStep)
+                ? (() => {
+                    const mappedFailure = mapApiError({
+                      code: outcome.failureCode,
+                      step: outcome.failedStep,
+                      leftovers: outcome.leftovers,
+                    });
+                    return (
+                      <Alert
+                        tone="destructive"
+                        title={mappedFailure.title}
+                        description={mappedFailure.guidance}
+                        action={
+                          mappedFailure.reconnectProvider ? (
+                            <Link
+                              to="/connections"
+                              className="text-foreground hover:text-primary text-xs font-medium underline underline-offset-2"
+                            >
+                              Open apps
+                            </Link>
+                          ) : undefined
+                        }
+                      />
+                    );
+                  })()
+                : null}
+
               {outcome.leftovers.length > 0 ? (
                 <Alert
                   tone="warning"
-                  title="Items to verify before retrying"
-                  description="Kickoff never auto-retries uncertain writes. Inspect these records before running publish again."
+                  title="Items to verify before continuing"
+                  description="Kickoff never auto-retries uncertain writes. Inspect these records before starting a new plan."
                 >
                   <ul className="mt-1 flex flex-col gap-1.5 text-xs">
                     {outcome.leftovers.map((item, idx) => (
@@ -1332,9 +1564,11 @@ export function PlanScreen() {
                           tone={
                             item.status === "created"
                               ? "success"
-                              : item.status === "uncertain"
-                                ? "warning"
-                                : "destructive"
+                              : item.status === "pending"
+                                ? "neutral"
+                                : item.status === "uncertain"
+                                  ? "warning"
+                                  : "destructive"
                           }
                         >
                           {item.status}
@@ -1370,7 +1604,10 @@ export function PlanScreen() {
           /* REVIEW & EDIT DESK */
           <>
             <div className="flex-1 overflow-y-auto px-6 py-6 lg:px-8">
-              <div className="mx-auto flex max-w-5xl flex-col gap-6">
+              <fieldset
+                disabled={savingRevision || approving || publishing || drafting}
+                className="mx-auto flex max-w-5xl flex-col gap-6 border-0 p-0"
+              >
                 {/* Plan Title + Destination line */}
                 <div className="flex flex-col gap-1">
                   <InlineWrapInput
@@ -1395,7 +1632,22 @@ export function PlanScreen() {
                 </div>
 
                 {error ? (
-                  <Alert tone="destructive" title={error.title} description={error.guidance} />
+                  <Alert
+                    tone="destructive"
+                    title={error.title}
+                    description={error.guidance}
+                    action={
+                      error.code === "conflict" && draft.planId ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void handleOpenSavedPlan(draft.planId!)}
+                        >
+                          Reload latest
+                        </Button>
+                      ) : undefined
+                    }
+                  />
                 ) : null}
 
                 {/* 5-Day Sprint Strip */}
@@ -1640,7 +1892,7 @@ export function PlanScreen() {
                                     value={endParts.time}
                                     onChange={(event) =>
                                       updateEvent(item.id, {
-                                        end: combineIsoUtc(startParts.date, event.target.value),
+                                        end: combineIsoUtc(endParts.date, event.target.value),
                                       })
                                     }
                                   />
@@ -1703,7 +1955,7 @@ export function PlanScreen() {
                     </section>
                   </div>
                 </div>
-              </div>
+              </fieldset>
             </div>
 
             {/* Docked bottom Approval Bar */}
@@ -1733,7 +1985,13 @@ export function PlanScreen() {
                     <input
                       type="checkbox"
                       checked={isApproved}
-                      disabled={approving || savingRevision || publishing}
+                      disabled={
+                        approving ||
+                        savingRevision ||
+                        publishing ||
+                        drafting ||
+                        (isServerPlan && isApproved)
+                      }
                       onChange={(event) => void handleToggleApproval(event.target.checked)}
                       aria-label={`Approve ${draft.tasks.length} Trello tasks, ${draft.events.length} calendar events, and 1 Dropbox summary`}
                       className="accent-primary size-4 rounded"
@@ -1741,7 +1999,9 @@ export function PlanScreen() {
                     <span className="text-foreground">
                       {approving
                         ? "Recording approval..."
-                        : "I reviewed this plan against the handout and approve publishing"}{" "}
+                        : isServerPlan && isApproved
+                          ? "Approved for publishing (any edit requires fresh approval):"
+                          : "I reviewed this plan against the handout and approve publishing"}{" "}
                       <span className="font-medium tabular-nums">{totalPublishItems} items</span>
                     </span>
                     {currentRevision ? (
@@ -1752,11 +2012,14 @@ export function PlanScreen() {
                   </label>
 
                   <div className="flex items-center gap-2">
-                    {isServerPlan && hasUnsavedChanges ? (
+                    {isServerPlan &&
+                    (hasUnsavedChanges ||
+                      error?.code === "destination_unavailable" ||
+                      error?.code === "reconnect_required") ? (
                       <Button
                         variant="outline"
                         size="md"
-                        disabled={savingRevision || approving || publishing}
+                        disabled={savingRevision || approving || publishing || drafting}
                         onClick={() => void handleSaveChanges()}
                       >
                         <Save />
@@ -1770,6 +2033,7 @@ export function PlanScreen() {
                         publishing ||
                         approving ||
                         savingRevision ||
+                        drafting ||
                         missingConnections.length > 0
                       }
                       size="md"

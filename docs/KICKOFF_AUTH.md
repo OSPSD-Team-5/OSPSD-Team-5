@@ -17,12 +17,31 @@ The M1 shared-account workflow and interactive API docs are disabled in this mod
 | `DATABASE_URL` | Pooled Neon connection as `kickoff_runtime`. The API opens short connections, requires TLS for TCP, and leaves prepared-statement caching off for the pooler. |
 | `DATABASE_MIGRATION_URL` | Direct owner connection in the migration environment only. |
 
-Install dependencies with `uv sync --frozen`. With the migration owner credential injected,
-run `uv run python scripts/migrate_kickoff.py` once per deployment. The command applies
-numbered schema and grant files together in a transaction, records their checksums, and
-skips previously applied versions. Both roles must resolve the same schema. The
-runtime role needs schema usage. Consult the database owner before adopting a database
-with existing, manually applied tables. The API never runs migrations at startup.
+Install dependencies with `uv sync --frozen`. Run migrations only in the separate
+owner-controlled process through the guarded wrapper:
+
+```sh
+uv run python scripts/run_kickoff_migrations.py --execute
+```
+
+Inject `DATABASE_MIGRATION_URL` only into that process. The guard requires the
+`kickoff` database, a Direct owner connection, `sslmode=verify-full` and
+`channel_binding=require`; it replaces a copied CA path with a readable ASCII
+execution-environment bundle. On Windows, use `KICKOFF_DB_CA_FILE` for the protected
+ASCII bundle, or the interactive [006 upgrade procedure](HW3_SCHEMA_UPGRADE.md),
+which stages the bundle and prompts for the owner URL without saving it.
+
+The guard delegates SQL, transactions, checksum records and advisory locking to
+the inner runner. Do not call `scripts/migrate_kickoff.py` directly as the operator
+entry point. Existing matching migrations are skipped by name/checksum, so 006
+can be added after recorded 040. The initial-empty-schema tool is not an upgrade
+path. Review the source and recovery point, preserve already-applied SQL bytes,
+and inspect history after an uncertain outcome before retrying.
+
+Both roles must resolve the same schema; the runtime role needs schema usage and
+only per-migration grants. The owner URL never belongs on API/Agent. Consult the
+database owner before adopting manually applied tables. The API never runs
+migrations at startup.
 
 Register provider test users where required. Configure hosting, proxy and application
 logs to omit callback queries and credential headers. Leave OAuth wire/debug logging

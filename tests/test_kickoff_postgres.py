@@ -8,12 +8,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlencode
 
+import psycopg
 import pytest
 from sqlalchemy import text
 
 from app.kickoff_grants import get_connection, open_grant
 from app.kickoff_providers import Provider, ReconnectRequired
 from app.kickoff_sessions import SessionStore, get_session_store
+from scripts import migrate_kickoff
 from scripts.migrate_kickoff import migrate
 from tests.kickoff_fixtures import GoogleStub, browser
 from tests.test_kickoff_connections import ProviderTransport, start
@@ -77,6 +79,34 @@ def cluster(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[], None]]:
             assert "006_kickoff_plans.sql" in applied
             assert "040_kickoff_agent_progress.sql" in applied
             assert migrate(owner_url) == []
+
+            # Preserve fresh-install coverage, then test the actual deployed shape:
+            # six recorded migrations including 040, followed only by 006.
+            pg("psql", *psql, "-c", "CREATE DATABASE upgrade_fixture")
+            upgrade_url = "postgresql://test_owner@/upgrade_fixture?" + query
+            staged = Path(scratch) / "upgrade-migrations"
+            staged.mkdir()
+            migration_files = list(migrate_kickoff.MIGRATIONS.glob("*.sql"))
+            for path in migration_files:
+                if not path.name.startswith("006_"):
+                    (staged / path.name).write_bytes(path.read_bytes())
+            with monkeypatch.context() as source_patch:
+                source_patch.setattr(migrate_kickoff, "MIGRATIONS", staged)
+                previous = migrate(upgrade_url)
+                assert "040_kickoff_agent_progress.sql" in previous
+                assert "006_kickoff_plans.sql" not in previous
+                for path in migration_files:
+                    if path.name.startswith("006_"):
+                        (staged / path.name).write_bytes(path.read_bytes())
+                assert migrate(upgrade_url) == ["006_kickoff_plans.sql"]
+                assert migrate(upgrade_url) == []
+            with psycopg.connect(upgrade_url) as upgraded:
+                assert upgraded.execute(
+                    "SELECT has_table_privilege('kickoff_runtime','kickoff_accounts','DELETE')"
+                ).fetchone() == (False,)
+                assert upgraded.execute(
+                    "SELECT has_column_privilege('kickoff_runtime','kickoff_plan_revisions','approved_session','UPDATE')"
+                ).fetchone() == (True,)
             monkeypatch.setenv(
                 "DATABASE_URL", "postgresql://kickoff_runtime@/postgres?" + query
             )

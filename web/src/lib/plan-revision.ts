@@ -8,6 +8,7 @@ export function computePlanRevision(plan: DraftPlan): string {
   const canonical = JSON.stringify({
     assignmentTitle: plan.assignmentTitle.trim(),
     dropboxPath: plan.dropboxPath.trim(),
+    trelloListId: plan.trelloListId?.trim() ?? null,
     tasks: plan.tasks.map((task) => ({
       id: task.id,
       title: task.title.trim(),

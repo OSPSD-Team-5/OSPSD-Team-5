@@ -1,0 +1,201 @@
+{
+  "schema_version": 1,
+  "scope": "M2 delivery preparation: schema upgrade and published artifacts; not deployed or hosted accepted",
+  "candidate_commit": "58c2a5dbebfe4e717763ae20c1f5a3ce44b931ca",
+  "ci": {
+    "run_id": 46934902504,
+    "url": "https://github.com/OSPSD-Team-5/OSPSD-Team-5/actions/runs/46934902504",
+    "jobs": [
+      {
+        "name": "checks",
+        "conclusion": "success"
+      },
+      {
+        "name": "infrastructure (infra/kickoff-api)",
+        "conclusion": "success"
+      },
+      {
+        "name": "infrastructure (infra)",
+        "conclusion": "success"
+      },
+      {
+        "name": "infrastructure (infra/agent)",
+        "conclusion": "success"
+      },
+      {
+        "name": "infrastructure (infra/ci)",
+        "conclusion": "success"
+      },
+      {
+        "name": "infrastructure (infra/observability)",
+        "conclusion": "success"
+      },
+      {
+        "name": "container-images",
+        "conclusion": "success"
+      }
+    ],
+    "postgres_must_run_step": "passed"
+  },
+  "schema_upgrade": {
+    "preflight": {
+      "provenance": "Operator-reported JSON in chat",
+      "result": "passed",
+      "already_recorded": [
+        "001_kickoff_auth.sql",
+        "002_kickoff_connections.sql",
+        "003_kickoff_run_access.sql",
+        "004_kickoff_rate_limits.sql",
+        "005_kickoff_deletion_requests.sql",
+        "040_kickoff_agent_progress.sql"
+      ],
+      "pending": [
+        "006_kickoff_plans.sql"
+      ],
+      "writes_performed": false
+    },
+    "application": {
+      "provenance": "Operator-reported JSON in chat",
+      "result": "passed",
+      "applied": [
+        "006_kickoff_plans.sql"
+      ],
+      "writes_performed": true,
+      "source_commit": "58c2a5dbebfe4e717763ae20c1f5a3ce44b931ca"
+    },
+    "migration_checksums": {
+      "001_kickoff_auth.sql": "6f77751fdc393b12d0ac9db3be53b94af4d01509eed4ff589ac78ae0d94b985f",
+      "002_kickoff_connections.sql": "5f8bfecf18d32ce2fa72176465b3cb8f02ce6c1085de614680638b6f1fe8becd",
+      "003_kickoff_run_access.sql": "c01fd06f587f6d1150b5c6938e14a103e3e9127d95b5bfd3bf8035fb0b271064",
+      "004_kickoff_rate_limits.sql": "250287e52e70ed1a8fcee1cbe3acb3271c69cae6bc7d628f46939d162cb112cd",
+      "005_kickoff_deletion_requests.sql": "37fbefe965f6c6f57b3979e418fdf67932b9ef9df7513bb17aa8662c76ed7d26",
+      "006_kickoff_plans.sql": "a8d90809ed05131cdb6600193905ffa60a8bf8b66b2afa3e287980936542a7cb",
+      "040_kickoff_agent_progress.sql": "4878f29d997961f2f42319f0b83f63da6cc44a84e3f46ad3e0535c624662157c"
+    },
+    "runtime_verification": {
+      "execution": "team5-kickoff-db-check-58c2a5d-wnd5v",
+      "execution_url": "https://console.cloud.google.com/run/jobs/executions/details/us-central1/team5-kickoff-db-check-58c2a5d-wnd5v?project=443712114053",
+      "result_logged_utc": "2026-12-02T18:01:20.534629Z",
+      "completed_utc": "2026-12-02T18:01:28.069053Z",
+      "image": "us-central1-docker.pkg.dev/ospsd-team5/team5-kickoff-api-verify/api@sha256:17f9d5e69d67373109b5944471add0eaa9b4319a2b8291f6fc7a7a4208bcfb4d",
+      "identity": "team5-api-verify@ospsd-team5.iam.gserviceaccount.com",
+      "database_secret": "projects/ospsd-team5/secrets/team5-kickoff-api-verify-database-url/versions/1",
+      "probe_source_sha256": "6bd58e32ac9fb220f35bde9711abec09c09da6f5f32fe1b7933f8056607f5db4",
+      "result": {
+        "checks": {
+          "accounts_delete_denied": true,
+          "cannot_bypass_rls": true,
+          "cannot_create_database": true,
+          "cannot_create_role": true,
+          "cannot_replicate": true,
+          "channel_binding_required": true,
+          "client_tls_enabled": true,
+          "database_matches": true,
+          "kickoff_plan_executions_delete_denied": true,
+          "kickoff_plan_executions_insert": true,
+          "kickoff_plan_executions_present": true,
+          "kickoff_plan_executions_select": true,
+          "kickoff_plan_executions_table_update_denied": true,
+          "kickoff_plan_executions_update_columns_exact": true,
+          "kickoff_plan_revisions_delete_denied": true,
+          "kickoff_plan_revisions_insert": true,
+          "kickoff_plan_revisions_present": true,
+          "kickoff_plan_revisions_select": true,
+          "kickoff_plan_revisions_table_update_denied": true,
+          "kickoff_plan_revisions_update_columns_exact": true,
+          "kickoff_plans_delete_denied": true,
+          "kickoff_plans_insert": true,
+          "kickoff_plans_present": true,
+          "kickoff_plans_select": true,
+          "kickoff_plans_table_update_denied": true,
+          "kickoff_plans_update_columns_exact": true,
+          "migration_ledger_read_denied": true,
+          "not_superuser": true,
+          "public_create_denied": true,
+          "retry_safe_turn_uniqueness": true,
+          "runtime_role_matches": true,
+          "verify_full": true
+        },
+        "result": "passed",
+        "scope": "Post-006 Linux runtime schema/ACL metadata only; no user rows or application writes",
+        "writes_performed": false
+      }
+    }
+  },
+  "published_images": {
+    "build_id": "d1540d1a-e12f-4c30-b988-5fd650b46279",
+    "status": "SUCCESS",
+    "finished_utc": "2026-12-02T17:56:45.460159Z",
+    "log_url": "https://console.cloud.google.com/cloud-build/builds/d1540d1a-e12f-4c30-b988-5fd650b46279?project=443712114053",
+    "builder": "projects/ospsd-team5/serviceAccounts/team5-build-verify@ospsd-team5.iam.gserviceaccount.com",
+    "images": [
+      {
+        "tag": "us-central1-docker.pkg.dev/ospsd-team5/team5-kickoff-api-verify/api:58c2a5dbebfe4e717763ae20c1f5a3ce44b931ca",
+        "digest": "sha256:17f9d5e69d67373109b5944471add0eaa9b4319a2b8291f6fc7a7a4208bcfb4d",
+        "image": "us-central1-docker.pkg.dev/ospsd-team5/team5-kickoff-api-verify/api@sha256:17f9d5e69d67373109b5944471add0eaa9b4319a2b8291f6fc7a7a4208bcfb4d"
+      },
+      {
+        "tag": "us-central1-docker.pkg.dev/ospsd-team5/team5-kickoff-agent-verify/agent:58c2a5dbebfe4e717763ae20c1f5a3ce44b931ca",
+        "digest": "sha256:6900d7e099feaec304766f854ea06ba7e8470259944c99c163dd0ab72db85a0e",
+        "image": "us-central1-docker.pkg.dev/ospsd-team5/team5-kickoff-agent-verify/agent@sha256:6900d7e099feaec304766f854ea06ba7e8470259944c99c163dd0ab72db85a0e"
+      },
+      {
+        "tag": "us-central1-docker.pkg.dev/ospsd-team5/team5-kickoff-api-verify/migration:58c2a5dbebfe4e717763ae20c1f5a3ce44b931ca",
+        "digest": "sha256:a6525116f9302ec2b8dc15c96b96a1a74138e9999ede03a9700c189222f7ba97",
+        "image": "us-central1-docker.pkg.dev/ospsd-team5/team5-kickoff-api-verify/migration@sha256:a6525116f9302ec2b8dc15c96b96a1a74138e9999ede03a9700c189222f7ba97"
+      }
+    ]
+  },
+  "services_deployed": false,
+  "hosted_acceptance": false,
+  "status": "prepared-not-deployed",
+  "published_image_smoke": {
+    "build_id": "108a3371-28fd-4d78-ac12-3cdadeee5686",
+    "status": "SUCCESS",
+    "finished_utc": "2026-12-02T17:59:55.349808Z",
+    "log_url": "https://console.cloud.google.com/cloud-build/builds/108a3371-28fd-4d78-ac12-3cdadeee5686?project=443712114053",
+    "config_sha256": "560d19e92a086da9ceb32ca99173f70d20b80eae524467f2cbbf5527e97a78d3",
+    "checks": [
+      "published-api-smoke-and-linux-ca",
+      "published-agent-scripted-smoke",
+      "published-seven-migration-pairs",
+      "published-migration-default-blocked"
+    ],
+    "scope": "Exact published images; network none, no runtime secrets or DB/provider/model calls"
+  },
+  "deployment_inputs": {
+    "project": "ospsd-team5",
+    "region": "us-central1",
+    "origin": "https://ospsd-team5.web.app",
+    "hosting_site": "ospsd-team5",
+    "api_service": "team5-kickoff-api-verify",
+    "agent_service": "team5-kickoff-agent-verify",
+    "agent_subject": "113071899536238690531",
+    "initial_model_backend": "scripted",
+    "database_secret_version": 1,
+    "provider_client_versions": {
+      "KICKOFF_GOOGLE_CLIENT_ID": 1,
+      "KICKOFF_GOOGLE_CLIENT_SECRET": 1,
+      "KICKOFF_DROPBOX_CLIENT_ID": 1,
+      "KICKOFF_DROPBOX_CLIENT_SECRET": 1,
+      "KICKOFF_TRELLO_CLIENT_ID": 1,
+      "KICKOFF_TRELLO_CLIENT_SECRET": 1
+    },
+    "grant_key_version": null,
+    "canonical_api_url_and_audience": null,
+    "web_artifact": null,
+    "note": "Draft inputs, not an executable deployment plan; recheck numeric secret versions before deploy."
+  },
+  "recovery": {
+    "assessment": "006 creates new plan tables/indexes/grants without altering old six-migration table data. Transaction error rolls back; inspect ledger after an uncertain result. Preserve 006 and its records when reverting to earlier app scope.",
+    "previous_artifact_evidence": "docs/evidence/HW3_M2_IMAGE_BUILD_715fea6.json",
+    "restore_drill_performed": false
+  },
+  "remaining": [
+    "KICKOFF_GRANT_KEY has no version in latest metadata inspection; existing key/ciphertext must be reconciled before initialization.",
+    "Google/Dropbox tester eligibility must be confirmed.",
+    "#77 UI wiring is open and not part of this candidate.",
+    "Merged Agent live PlanWriter and publish trigger remain absent; coordinate Track 4.",
+    "API/Agent services, hosting, browser acceptance and workload measurement are not completed."
+  ]
+}

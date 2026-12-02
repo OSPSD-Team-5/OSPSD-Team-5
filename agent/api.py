@@ -12,8 +12,17 @@ import httpx
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ValidationError
 
-from app.kickoff_agent_contracts import Claim, RunProgress, StoredTurnResult, Turn
+from agent.plan_adapter import CreatePlan
+from app.kickoff_agent_contracts import (
+    Claim,
+    PlanReference,
+    RunProgress,
+    StoredTurnResult,
+    Turn,
+)
+from app.kickoff_plans import PlanErrorResponse, PlanExecution
 from app.kickoff_progress import WhatsLeft
+from app.kickoff_publish import PublishRequest
 
 CREDENTIAL_URL = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity"
 MESSAGE = {
@@ -21,6 +30,7 @@ MESSAGE = {
     403: "Run authorization denied.",
     404: "Run unavailable.",
     409: "The run changed. Refresh progress before starting another turn.",
+    422: "The Kickoff API rejected the request.",
     429: "Too many requests. Try again later.",
 }
 
@@ -62,6 +72,17 @@ class RunToken(BaseModel):
     run_token: str
 
 
+class APITransportError(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(503, "The Kickoff API is unavailable.")
+
+
+class PublishRejected(Exception):
+    def __init__(self, status: int, body: PlanErrorResponse) -> None:
+        self.status = status
+        self.body = body
+
+
 class KickoffAPI:
     def __init__(self, client: httpx.AsyncClient, identity: str) -> None:
         self.client = client
@@ -83,22 +104,30 @@ class KickoffAPI:
             headers["X-CSRF-Token"] = values[0]
         return headers
 
-    async def _call[T: BaseModel](
+    async def _send(
         self,
         method: str,
         path: str,
         headers: dict[str, str],
-        schema: type[T],
         payload: str | None = None,
-    ) -> T:
+        *,
+        timeout: httpx.Timeout | None = None,
+    ) -> httpx.Response:
         if payload is not None:
             headers = {**headers, "Content-Type": "application/json"}
         try:
-            result = await self.client.request(
-                method, path, headers=headers, content=payload
+            return await self.client.request(
+                method,
+                path,
+                headers=headers,
+                content=payload,
+                timeout=self.client.timeout if timeout is None else timeout,
             )
         except httpx.HTTPError:
-            raise HTTPException(503, "The Kickoff API is unavailable.") from None
+            raise APITransportError from None
+
+    @staticmethod
+    def _decode[T: BaseModel](result: httpx.Response, schema: type[T]) -> T:
         if result.status_code in MESSAGE:
             wait = result.headers.get("Retry-After", "")
             retry = (
@@ -115,11 +144,22 @@ class KickoffAPI:
         except httpx.HTTPError, ValidationError:
             raise HTTPException(503, "The Kickoff API is unavailable.") from None
 
+    async def _call[T: BaseModel](
+        self,
+        method: str,
+        path: str,
+        headers: dict[str, str],
+        schema: type[T],
+        payload: str | None = None,
+    ) -> T:
+        result = await self._send(method, path, headers, payload)
+        return self._decode(result, schema)
+
     async def _authorize(
         self,
         request: Request,
         run_id: UUID,
-        operation: Literal["chat", "cancel", "progress"],
+        operation: Literal["chat", "cancel", "progress", "publish"],
     ) -> dict[str, str]:
         token = await self._call(
             "POST",
@@ -158,6 +198,46 @@ class KickoffAPI:
             turn.model_dump_json(),
         )
         return claim, headers
+
+    async def create_plan(
+        self,
+        run_id: UUID,
+        turn_id: UUID,
+        plan: CreatePlan,
+        grant: dict[str, str],
+    ) -> PlanReference:
+        path = f"/api/internal/runs/{run_id}/turns/{turn_id}/plans"
+        payload = plan.model_dump_json(exclude_none=True)
+        try:
+            response = await self._send("POST", path, grant, payload)
+        except APITransportError:
+            # The API uses the run and turn as the draft's idempotency key.
+            response = await self._send("POST", path, grant, payload)
+        return self._decode(response, PlanReference)
+
+    async def publish(
+        self,
+        request: Request,
+        run_id: UUID,
+        plan_id: UUID,
+        body: PublishRequest,
+    ) -> PlanExecution:
+        grant = await self._authorize(request, run_id, "publish")
+        response = await self._send(
+            "POST",
+            f"/api/internal/runs/{run_id}/plans/{plan_id}/publish",
+            grant,
+            body.model_dump_json(),
+            timeout=httpx.Timeout(50, connect=5),
+        )
+        if response.status_code in (409, 503):
+            try:
+                problem = PlanErrorResponse.model_validate_json(response.content)
+            except ValidationError:
+                pass
+            else:
+                raise PublishRejected(response.status_code, problem)
+        return self._decode(response, PlanExecution)
 
     async def finish(
         self,

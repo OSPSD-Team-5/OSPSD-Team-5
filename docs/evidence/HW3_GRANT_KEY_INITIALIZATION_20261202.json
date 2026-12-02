@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "scope": "Fresh hosted grant-key initialization and synthetic runtime cryptography; not hosted OAuth/session acceptance",
+  "secret_reference": "projects/ospsd-team5/secrets/team5-kickoff-api-verify-kickoff-grant-key/versions/1",
+  "secret_state": "ENABLED",
+  "created_utc": "2026-12-02T18:19:53.643268Z",
+  "initialization": {
+    "operator": "Kristie",
+    "provenance": "Operator-reported CLI JSON; version metadata independently confirmed",
+    "result": "passed",
+    "version": "1",
+    "generated_locally": true,
+    "writes_performed": true,
+    "operator_tool_source_sha256_lf": "6f50a2cd0979c077cdc74e74a9e715a4a6f0cccd14a3801b194139df539f7005"
+  },
+  "preflight": {
+    "execution": "team5-kickoff-key-check-58c2a5d-vxpsx",
+    "result_logged_utc": "2026-12-02T18:17:05.902659Z",
+    "secret_version_history_before_initialization": [],
+    "checks": {
+      "database_matches": true,
+      "runtime_role_matches": true,
+      "client_tls_enabled": true,
+      "no_encrypted_grants": true,
+      "no_encrypted_attempts": true
+    },
+    "writes_performed": false,
+    "values_returned": false
+  },
+  "runtime_verification": {
+    "execution": "team5-kickoff-key-verify-58c2a5d-lr9v8",
+    "execution_url": "https://console.cloud.google.com/run/jobs/executions/details/us-central1/team5-kickoff-key-verify-58c2a5d-lr9v8?project=443712114053",
+    "completed_utc": "2026-12-02T18:23:12.659537Z",
+    "result_logged_utc": "2026-12-02T18:23:07.109275Z",
+    "result": "passed",
+    "image": "us-central1-docker.pkg.dev/ospsd-team5/team5-kickoff-api-verify/api@sha256:17f9d5e69d67373109b5944471add0eaa9b4319a2b8291f6fc7a7a4208bcfb4d",
+    "runtime_identity": "team5-api-verify@ospsd-team5.iam.gserviceaccount.com",
+    "probe_source_sha256": "0be36c4fc153d7771e851056304e29051b86a03d4dc41d0ffa0fb41ac49aacd6",
+    "checks": {
+      "configuration_present": true,
+      "application_roundtrip": true,
+      "ciphertext_differs_from_payload": true,
+      "wrong_owner_rejected": true,
+      "wrong_provider_rejected": true,
+      "fresh_process_decryption": true
+    },
+    "database_contacted": false,
+    "provider_contacted": false,
+    "key_value_logged": false
+  },
+  "deployment": {
+    "application_candidate": "58c2a5dbebfe4e717763ae20c1f5a3ce44b931ca",
+    "api_secret_version_input": {
+      "KICKOFF_GRANT_KEY": 1
+    },
+    "agent_needs_key": false,
+    "browser_needs_key": false,
+    "service_deployed_by_this_operation": false
+  },
+  "note": "The earlier delivery evidence predates key initialization; its unresolved key reference is historical. Keep this same version for all API instances sharing the DB. No key/ciphertext values are stored here."
+}

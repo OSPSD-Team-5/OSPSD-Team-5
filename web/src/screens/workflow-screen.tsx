@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Calendar, CheckCircle2, Copy, Zap } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import { fetchTrelloLists, KickoffApiError, runScheduledIssueWorkflow } from "@/api/client";
@@ -10,7 +10,7 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { mapApiError, type MappedUiError } from "@/lib/errors";
-import { combineIsoUtc, formatDuration, splitIsoUtc } from "@/lib/utils";
+import { combineIsoUtc, formatDuration, normalizeSummaryFolder, splitIsoUtc } from "@/lib/utils";
 
 export function WorkflowScreen() {
   const { previewMode, session } = useAppContext();
@@ -24,6 +24,27 @@ export function WorkflowScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<MappedUiError | null>(null);
   const [result, setResult] = useState<ScheduledIssueResponse | null>(null);
+  const contextKey = `${previewMode ? "demo" : "live"}:${session.authenticated ? (session.user?.id ?? "auth") : "anon"}`;
+  const [prevContextKey, setPrevContextKey] = useState(contextKey);
+  const epochRef = useRef(0);
+  const prevEpochKeyRef = useRef(contextKey);
+
+  if (prevContextKey !== contextKey) {
+    setPrevContextKey(contextKey);
+    setError(null);
+    setResult(null);
+    setSubmitting(false);
+  }
+
+  useEffect(() => {
+    if (prevEpochKeyRef.current !== contextKey) {
+      prevEpochKeyRef.current = contextKey;
+      epochRef.current += 1;
+    }
+    return () => {
+      epochRef.current += 1;
+    };
+  }, [contextKey]);
 
   const trelloConnected =
     !previewMode &&
@@ -37,8 +58,16 @@ export function WorkflowScreen() {
     retry: false,
   });
 
-  const effectiveTrelloListId = trelloListId || trelloListsQuery.data?.[0]?.id || "";
-  const useM2Route = Boolean(effectiveTrelloListId && summaryFolder.trim());
+  const trelloLists = trelloListsQuery.data ?? [];
+  const matchedTrelloList =
+    trelloLists.find((item) => item.id === trelloListId) ?? trelloLists[0] ?? null;
+  const effectiveTrelloListId = matchedTrelloList?.id ?? "";
+  const normalizedFolder = normalizeSummaryFolder(summaryFolder);
+  const requireM2Destinations = !previewMode && session.authenticated;
+  const useM2Route = requireM2Destinations;
+  const missingM2Destinations =
+    requireM2Destinations &&
+    (!effectiveTrelloListId || !normalizedFolder || normalizedFolder === "/");
 
   const startIso = combineIsoUtc(date, startTime);
   const endIso = combineIsoUtc(date, endTime);
@@ -46,16 +75,21 @@ export function WorkflowScreen() {
   const invalidTimeRange = !duration;
 
   const trelloTarget =
-    session.connections.find((c) => c.provider === "trello")?.targetLabel ?? "Selected Trello list";
+    matchedTrelloList?.label ??
+    session.connections.find((c) => c.provider === "trello")?.targetLabel ??
+    "Selected Trello list";
   const calendarTarget =
     session.connections.find((c) => c.provider === "calendar")?.targetLabel ?? "Primary calendar";
   const dropboxTarget =
-    session.connections.find((c) => c.provider === "dropbox")?.targetLabel ?? "/Apps/Kickoff";
+    normalizedFolder ||
+    session.connections.find((c) => c.provider === "dropbox")?.targetLabel ||
+    "/Apps/Kickoff";
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!title.trim() || invalidTimeRange) return;
+    if (submitting || !title.trim() || invalidTimeRange || missingM2Destinations) return;
 
+    const epoch = epochRef.current;
     setError(null);
     setResult(null);
     setSubmitting(true);
@@ -77,10 +111,11 @@ export function WorkflowScreen() {
             ...(useM2Route
               ? {
                   trello_list_id: effectiveTrelloListId,
-                  summary_folder: summaryFolder.trim(),
+                  summary_folder: normalizedFolder,
                 }
               : {}),
           });
+      if (epoch !== epochRef.current) return;
       setResult(created);
       toast.success(
         previewMode
@@ -88,13 +123,14 @@ export function WorkflowScreen() {
           : "Scheduled across Trello, Google Calendar, and Dropbox.",
       );
     } catch (err) {
+      if (epoch !== epochRef.current) return;
       if (err instanceof KickoffApiError) {
         setError(err.uiError);
       } else {
         setError(mapApiError({ code: "unknown" }));
       }
     } finally {
-      setSubmitting(false);
+      if (epoch === epochRef.current) setSubmitting(false);
     }
   }
 
@@ -198,24 +234,36 @@ export function WorkflowScreen() {
               </div>
             </div>
 
-            {trelloConnected && (trelloListsQuery.data?.length ?? 0) > 0 ? (
+            {requireM2Destinations ? (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="wf-trello-list" className="text-foreground text-xs font-medium">
                     Trello list
                   </label>
-                  <select
-                    id="wf-trello-list"
-                    value={effectiveTrelloListId}
-                    onChange={(event) => setTrelloListId(event.target.value)}
-                    className="border-border bg-surface text-foreground focus:border-primary/50 focus:ring-primary/15 h-9 rounded-lg border px-2.5 text-xs focus:ring-2 focus:outline-none"
-                  >
-                    {trelloListsQuery.data?.map((list) => (
-                      <option key={list.id} value={list.id}>
-                        {list.label}
-                      </option>
-                    ))}
-                  </select>
+                  {trelloConnected && trelloLists.length > 0 ? (
+                    <select
+                      id="wf-trello-list"
+                      value={effectiveTrelloListId}
+                      onChange={(event) => setTrelloListId(event.target.value)}
+                      className="border-border bg-surface text-foreground focus:border-primary/50 focus:ring-primary/15 h-9 rounded-lg border px-2.5 text-xs focus:ring-2 focus:outline-none"
+                    >
+                      {trelloLists.map((list) => (
+                        <option key={list.id} value={list.id}>
+                          {list.label}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <p className="text-muted-foreground text-xs">
+                      {!trelloConnected
+                        ? "Connect Trello in Connections first."
+                        : trelloListsQuery.isPending
+                          ? "Loading writable Trello lists..."
+                          : trelloListsQuery.isError
+                            ? "Could not load Trello lists. Reconnect or retry."
+                            : "No writable Trello lists found."}
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex flex-col gap-1.5">
@@ -228,8 +276,10 @@ export function WorkflowScreen() {
                   <input
                     id="wf-summary-folder"
                     type="text"
+                    required
                     value={summaryFolder}
                     onChange={(event) => setSummaryFolder(event.target.value)}
+                    placeholder="/Apps/Kickoff"
                     className="border-border bg-surface text-foreground focus:border-primary/50 focus:ring-primary/15 h-9 rounded-lg border px-2.5 font-mono text-xs focus:ring-2 focus:outline-none"
                   />
                 </div>
@@ -252,7 +302,7 @@ export function WorkflowScreen() {
             <div className="border-border/80 mt-2 flex items-center justify-end border-t pt-4">
               <Button
                 type="submit"
-                disabled={submitting || !title.trim() || invalidTimeRange}
+                disabled={submitting || !title.trim() || invalidTimeRange || missingM2Destinations}
                 size="md"
               >
                 <Zap />

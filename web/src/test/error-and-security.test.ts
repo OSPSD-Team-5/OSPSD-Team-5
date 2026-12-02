@@ -5,9 +5,11 @@ import { buildPreviewDraft } from "@/api/preview-data";
 import { mapApiError } from "@/lib/errors";
 import { computePlanRevision } from "@/lib/plan-revision";
 import {
+  calendarDayKey,
   combineIsoUtc,
   formatDateTime,
   formatDuration,
+  normalizeSummaryFolder,
   safeExternalUrl,
   splitIsoUtc,
 } from "@/lib/utils";
@@ -42,6 +44,10 @@ describe("UTC date/time helpers", () => {
 
   it("keeps date-only YYYY-MM-DD strings pinned to the same calendar day", () => {
     expect(formatDateTime("2026-12-01")).toBe("Dec 1");
+    expect(calendarDayKey("2026-12-01", "America/New_York")).toBe("2026-12-01");
+    expect(calendarDayKey("2026-12-01T01:00:00Z", "America/New_York")).toBe("2026-11-30");
+    expect(normalizeSummaryFolder(" /Apps/Kickoff/ ")).toBe("/Apps/Kickoff");
+    expect(normalizeSummaryFolder("Apps/Kickoff/")).toBe("/Apps/Kickoff");
   });
 });
 
@@ -89,6 +95,8 @@ describe("mapApiError", () => {
     ).toBe("trello");
     expect(mapApiError({ code: "provider_uncertain" }).code).toBe("provider_uncertain");
     expect(mapApiError({ code: "session_ended" }).code).toBe("session_ended");
+    expect(mapApiError({ httpStatus: 409 }).code).toBe("conflict");
+    expect(mapApiError({ httpStatus: 429 }).code).toBe("rate_limited");
   });
 });
 
@@ -106,6 +114,9 @@ describe("computePlanRevision", () => {
       ),
     };
     expect(computePlanRevision(edited)).not.toBe(first);
+    expect(computePlanRevision({ ...plan, trelloListId: "507f1f77bcf86cd799439011" })).not.toBe(
+      first,
+    );
   });
 });
 
