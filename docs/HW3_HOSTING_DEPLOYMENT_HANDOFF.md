@@ -437,3 +437,42 @@ runtime secret version references. Recheck metadata and review the private plan
 before apply. Complete browser/S1 acceptance still needs the live UI/Agent writer
 and publish implementation, matching test accounts and hosted verification. Key
 setup did not complete those tasks or deploy a service.
+
+## December 2 deployed verification candidate
+
+Kristie deployed API and scripted Agent from `8ff8adc`, then connected
+`https://ospsd-team5.web.app`. Consolidated
+[evidence](evidence/HW3_M2_HOSTING_8ff8adc.json) records actual image digests,
+ready revisions, service URLs, exact audience/subject and UI hashes. All eight
+API secrets remain pinned to version 1; migrations were not rerun. Agent has no
+DB/provider secret access. API concurrency is 4, Agent concurrency is 2, both
+have a 55-second timeout and one-instance ceiling.
+
+The first API revision failed because Cloud Run's `K_SERVICE` selected legacy
+shared-account startup validation even in Kickoff mode. `8ff8adc` isolates that
+validation/readiness behavior to legacy modes; its regression and M1 checks
+passed. The failed Terraform instance was untainted and updated in place with
+deletion protection retained. No service, database or secret was destroyed.
+Remote image smoke explicitly included `K_SERVICE` and passed. GitHub Actions
+has no execution for this commit (operator confirmed), so CI success is not
+claimed.
+
+Hosting serves #77 commit `3172dd0` as a pinned verification UI, not a merged
+release. A clean locked install, explicit-source lint/format, type checks,
+21 UI tests and production build passed with pnpm 10.33.0 and Node 24.11.1.
+Local Node 22.14 was incompatible with current UI tooling; the separate cached
+runtime did not replace the system installation. Firebase forwards full `/api/*`
+and `/agent/*` paths and pins the rewrites to the deployed service revisions.
+All five anonymous routing checks passed against the deployed index hash.
+
+Browser automation could not initialize (`os error 267`); actual login/callback,
+provider connection, CSRF/logout and authenticated poll/cancel checks require
+operator verification. Shared OSPSD is an approved Google tester; a second
+personal test identity is awaiting registration. Never record cookies, grants,
+CSRF tokens, callback query strings or provider secrets in evidence.
+
+Juno's live `PlanWriter` and Agent publish route are still absent in this
+candidate. Do not mark saved-plan approval/publish or full S1 as verified.
+After Juno's implementation and #77 merge, integrate the exact reviewed source,
+rebuild images/UI, redeploy Hosting to repin the revisions and repeat acceptance.
+Then continue workload measurement and the separate operator/recovery handoff.

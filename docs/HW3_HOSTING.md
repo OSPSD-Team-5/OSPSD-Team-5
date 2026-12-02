@@ -119,6 +119,9 @@ anonymous GETs, does not follow redirects or replay cookies, and saves no bodies
 or credential headers. It checks the UI/deep-link build hash, session 401, and
 API/Agent errors remaining JSON/private/no-store instead of falling into SPA
 HTML. A failure is a reason to inspect routing and middleware before retrying.
-There is no deployed target yet, so no live result is recorded in this commit.
+The December 2 candidate is deployed at `https://ospsd-team5.web.app`.
+All five anonymous checks passed against the exact pinned UI index. See
+[deployment evidence](evidence/HW3_M2_HOSTING_8ff8adc.json) for component commits,
+digests and revisions; authenticated browser acceptance remains separate.
 Passing this probe does not establish separate service identity, OAuth, sessions,
 CSRF, migrations or readiness. Complete the real browser checks above separately.

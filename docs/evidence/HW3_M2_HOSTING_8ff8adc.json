@@ -1,0 +1,144 @@
+{
+  "source_commit": "8ff8adc832f4cb5e85eaca57d236e7102af02128",
+  "scope": "M2 deployment candidate; browser acceptance pending",
+  "github_ci": "no execution found; operator confirmed",
+  "cloud_build": {
+    "images": "a49f1378-c90d-4316-9edb-909b3ebcadb9",
+    "isolated_smoke": "05a03474-da41-4e5e-9a9d-5dee91c3c5bc",
+    "result": "passed",
+    "api_smoke_includes_K_SERVICE": true
+  },
+  "images": {
+    "api": "sha256:dab7ca361ef569cf41a317d4f4e13b60fa04253d034ff76a9b96c772b099cb84",
+    "agent": "sha256:df40a523d31bc47c1795ae45c89a54699fa74ffa34138c06fa77a95371689854",
+    "migration": "sha256:92e92c5e1e7968a327876e22f2e1c89cbfad82ac6752f1337172d65c580a1c29"
+  },
+  "migration_reexecuted": false,
+  "runtime_secret_versions": {
+    "DATABASE_URL": 1,
+    "KICKOFF_GRANT_KEY": 1,
+    "KICKOFF_GOOGLE_CLIENT_ID": 1,
+    "KICKOFF_GOOGLE_CLIENT_SECRET": 1,
+    "KICKOFF_DROPBOX_CLIENT_ID": 1,
+    "KICKOFF_DROPBOX_CLIENT_SECRET": 1,
+    "KICKOFF_TRELLO_CLIENT_ID": 1,
+    "KICKOFF_TRELLO_CLIENT_SECRET": 1
+  },
+  "agent_subject": "113071899536238690531",
+  "api_audience": "https://team5-kickoff-api-verify-dnuukwp5ga-uc.a.run.app",
+  "model_backend": "scripted",
+  "web": {
+    "source_commit": "3172dd0a907f687cc17c4bfb53e74eaaf14e3652",
+    "pr": 77,
+    "pr_state": "open; pinned verification candidate, not merged",
+    "node": "24.11.1",
+    "pnpm": "10.33.0",
+    "typecheck": "passed",
+    "tests_passed": 21,
+    "lint": "passed; explicit source paths",
+    "format": "passed; explicit source paths",
+    "build": "passed",
+    "sha256": {
+      "assets/index-BVRKDSwk.js": "2d692ac2ddc1ccc0dcaaa13978c8b2c292b924519c3045f4d9c815a367da5cda",
+      "assets/index-R-6Mvbpv.css": "9a7235bd5e7377aa27ddf3739aa48e9dd937f8842ede4acef3eea398f819dd58",
+      "index.html": "f4a809b155caf3b821b5361b47545dfe47b90efec9bf7e0e7185c40c4ffaa696"
+    }
+  },
+  "services": {
+    "api": {
+      "name": "team5-kickoff-api-verify",
+      "url": "https://team5-kickoff-api-verify-dnuukwp5ga-uc.a.run.app",
+      "ready_revision": "team5-kickoff-api-verify-00003-g6h",
+      "ready": true,
+      "concurrency": 4,
+      "timeout_seconds": 55,
+      "ingress": "all",
+      "invoker_iam_disabled": "true"
+    },
+    "agent": {
+      "name": "team5-kickoff-agent-verify",
+      "url": "https://team5-kickoff-agent-verify-dnuukwp5ga-uc.a.run.app",
+      "ready_revision": "team5-kickoff-agent-verify-00001-hfn",
+      "ready": true,
+      "concurrency": 2,
+      "timeout_seconds": 55,
+      "ingress": "all",
+      "invoker_iam_disabled": "true"
+    }
+  },
+  "remaining": [
+    "authenticated browser verification",
+    "second tester account registration",
+    "Agent live PlanWriter and publish trigger",
+    "full saved-plan approval/publish acceptance",
+    "workload measurements and handoff"
+  ],
+  "recorded_utc": "2026-12-02T19:10:46.501997+00:00",
+  "hosting": {
+    "site": "ospsd-team5",
+    "origin": "https://ospsd-team5.web.app",
+    "deployment": "passed",
+    "rewrites_forward_prefix_unchanged": true,
+    "revision_pinning": true,
+    "anonymous_routing": {
+      "result": "passed",
+      "scope": "anonymous routing only; no OAuth, CSRF or run-authority acceptance",
+      "index_sha256": "f4a809b155caf3b821b5361b47545dfe47b90efec9bf7e0e7185c40c4ffaa696",
+      "checks": [
+        {
+          "path": "/",
+          "status": 200,
+          "result": "passed"
+        },
+        {
+          "path": "/connections",
+          "status": 200,
+          "result": "passed"
+        },
+        {
+          "path": "/api/auth/session",
+          "status": 401,
+          "result": "passed"
+        },
+        {
+          "path": "/api/__hosting_probe_missing__",
+          "status": 404,
+          "result": "passed"
+        },
+        {
+          "path": "/agent/__hosting_probe_missing__",
+          "status": 404,
+          "result": "passed"
+        }
+      ]
+    },
+    "anonymous_protected_reads": [
+      {
+        "path": "/agent/runs/00000000-0000-0000-0000-000000000001",
+        "status": 401,
+        "result": "passed"
+      },
+      {
+        "path": "/api/plans",
+        "status": 401,
+        "result": "passed"
+      },
+      {
+        "path": "/api/progress/whats-left?cutoff_date=2026-12-02",
+        "status": 401,
+        "result": "passed"
+      }
+    ]
+  },
+  "browser": {
+    "result": "pending operator login",
+    "automation_error": "helper initialization failed: os error 267",
+    "second_identity": "pending personal account tester registration"
+  },
+  "startup_recovery": {
+    "initial_revision": "team5-kickoff-api-verify-00001-nrn",
+    "failure": "legacy shared-account validation selected by K_SERVICE in kickoff mode",
+    "resolution": "8ff8adc excludes kickoff from legacy lifespan/readiness checks; failed resource untainted and updated in place with deletion protection retained",
+    "resources_destroyed": 0
+  }
+}

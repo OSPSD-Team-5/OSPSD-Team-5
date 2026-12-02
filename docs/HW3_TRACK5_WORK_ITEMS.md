@@ -53,10 +53,13 @@ R = safe launch, interruption and recovery of those scenarios.
 
 ## T5-05: Connect web hosting and browser routes
 
-December 1: [pinned PR integration review](HW3_HOSTING_REVIEW.md) and an anonymous
-routing probe are prepared. Base UI #70 is now integrated; live wiring #77,
-Agent writer/publish implementation and runtime grant-key/test-user configuration
-remain pending. Hosted/browser acceptance has not been performed.
+December 2: API and scripted Agent at `8ff8adc` are deployed behind
+`https://ospsd-team5.web.app`. Hosting uses the independently built, pinned #77
+UI commit `3172dd0` (still unmerged), rather than the base #70 placeholder UI.
+All five anonymous routing checks passed. Runtime secret references are ready;
+authenticated browser acceptance, second-user registration and the live Agent
+writer/publish implementation remain pending. See
+[deployment evidence](evidence/HW3_M2_HOSTING_8ff8adc.json).
 
 - Supports S1/S2; owner Kristie; depends on T5-01 and UI/agent route/build contracts.
 - Done: agreed public origin serves UI and routes API/agent interaction correctly;
@@ -67,7 +70,8 @@ remain pending. Hosted/browser acceptance has not been performed.
 
 Offline preparation: [M2 delivery audit and manifest](HW3_M2_DELIVERY.md).
 The draft validator is available; image build/isolated smoke are complete for
-58c2a5d. Service deployment and authenticated hosted smoke remain pending.
+58c2a5d. The later `8ff8adc` deployment checkpoint below supersedes service
+deployment status; authenticated hosted smoke remains pending.
 December 1: [migration delivery preparation](HW3_MIGRATION_DELIVERY.md) adds an
 allowlisted image context and strict-TLS execution guard. Follow-up removes legacy
 bootstrap grants, checks the target DB and fixes Linux type checking. Kristie
@@ -84,6 +88,15 @@ version 1 enabled. Grant key version 1 is now initialized and independently
 verified (see `HW3_GRANT_KEY_SETUP.md`); test-user confirmation and live Agent
 writer/publish/hosted acceptance remain open.
 See [deployment handoff](HW3_HOSTING_DEPLOYMENT_HANDOFF.md).
+
+Current checkpoint: `8ff8adc` fixes Cloud Run startup selection without changing
+legacy M1 behavior. Three images were rebuilt and isolated smoke included
+`K_SERVICE`. API/Agent deployment and Hosting anonymous routing passed; #77 UI
+type checks, 21 tests, lint/format and production build passed with Node 24.11.1
+and pnpm 10.33.0. GitHub Actions did not execute for this commit, as confirmed by
+the operator; do not describe the candidate as CI-green. No migrations were
+reapplied and no secret versions changed. Full S1 and release acceptance remain
+open.
 
 - Supports S1/R; owner Kristie; depends on service builds and Niriti's migration contract.
 - Done: reviewed M2 commit deploys identifiable API/agent/UI artifacts through CI,
