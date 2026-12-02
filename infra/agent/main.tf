@@ -46,8 +46,8 @@ resource "google_cloud_run_v2_service" "agent" {
   name                 = local.name
   location             = local.region
   deletion_protection  = true
-  ingress              = "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
-  invoker_iam_disabled = false
+  ingress              = var.browser_access_reviewed ? "INGRESS_TRAFFIC_ALL" : "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
+  invoker_iam_disabled = var.browser_access_reviewed
 
   scaling {
     min_instance_count = 0
@@ -55,8 +55,8 @@ resource "google_cloud_run_v2_service" "agent" {
   }
   template {
     service_account                  = google_service_account.agent.email
-    max_instance_request_concurrency = 1
-    timeout                          = "90s"
+    max_instance_request_concurrency = 2
+    timeout                          = "55s"
     containers {
       image = "${local.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.agent.repository_id}/agent@${var.release.digest}"
       ports {

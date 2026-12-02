@@ -52,6 +52,16 @@ variable "application_ready" {
   description = "Operator assertion: real entrypoint, health, session/run authorization and image smoke have been reviewed."
 }
 
+variable "browser_access_reviewed" {
+  type        = bool
+  default     = false
+  description = "After reviewed application auth, permit Firebase/browser traffic. IAM stays enabled by default."
+  validation {
+    condition     = !var.browser_access_reviewed || var.application_ready
+    error_message = "Review application session/run/CSRF checks before enabling browser access."
+  }
+}
+
 variable "model" {
   type = object({
     backend = optional(string, "scripted")

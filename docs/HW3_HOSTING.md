@@ -56,10 +56,11 @@ and the real UI is built, substitute the verified Cloud Run service names:
 ```powershell
 uv run --no-sync python -m scripts.prepare_hosting --prepare `
   --api-service ACTUAL_API_SERVICE --agent-service ACTUAL_AGENT_SERVICE `
-  --contracts-confirmed
+  --site ACTUAL_SITE_ID --contracts-confirmed
 ```
 
-The confirmation flag is an operator acknowledgement, not an authentication
+The explicit site ID prevents selecting an implicit/default Hosting site. The
+confirmation flag is an operator acknowledgement, not an authentication
 test. Output is the ignored root file `firebase.kickoff.local.json`; existing
 files are never overwritten. Review/remove an obsolete generated file yourself
 before regenerating. The config routes bare and nested API/Agent paths before
@@ -99,6 +100,8 @@ roll back database migrations or external provider writes.
 
 T5-05 is complete only after those hosted/browser checks. Current unit tests
 validate local preparation and refusal behavior, not Firebase's runtime routing.
+The [current deployment handoff](HW3_HOSTING_DEPLOYMENT_HANDOFF.md) supersedes the
+earlier pinned review's open-route/build assumptions and records current blockers.
 
 ## Read-only routing probe after deployment
 

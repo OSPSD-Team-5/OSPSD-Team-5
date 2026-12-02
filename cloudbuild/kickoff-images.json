@@ -1,0 +1,71 @@
+{
+  "serviceAccount": "projects/ospsd-team5/serviceAccounts/team5-build-verify@ospsd-team5.iam.gserviceaccount.com",
+  "timeout": "1200s",
+  "options": {"logging": "CLOUD_LOGGING_ONLY"},
+  "substitutions": {"_COMMIT_SHA": "REPLACE_WITH_REVIEWED_FULL_COMMIT"},
+  "steps": [
+    {
+      "id": "validate-commit",
+      "name": "python:3.14.2-slim-bookworm@sha256:e87711ef5c86aaeaa7031718a69db79d334d94c545c709583f651b8185870941",
+      "entrypoint": "python",
+      "args": ["-c", "import re,sys; assert re.fullmatch('[0-9a-f]{40}',sys.argv[1]), 'A reviewed full commit is required'", "${_COMMIT_SHA}"]
+    },
+    {
+      "id": "clone-public-source",
+      "name": "gcr.io/cloud-builders/git",
+      "args": ["clone", "--no-checkout", "https://github.com/OSPSD-Team-5/OSPSD-Team-5.git", "source"]
+    },
+    {
+      "id": "fetch-reviewed-commit",
+      "name": "gcr.io/cloud-builders/git",
+      "dir": "source",
+      "args": ["fetch", "--depth=1", "origin", "${_COMMIT_SHA}"]
+    },
+    {
+      "id": "checkout-reviewed-commit",
+      "name": "gcr.io/cloud-builders/git",
+      "dir": "source",
+      "args": ["checkout", "--detach", "${_COMMIT_SHA}"]
+    },
+    {
+      "id": "build-api",
+      "name": "gcr.io/cloud-builders/docker",
+      "dir": "source",
+      "args": ["build", "--target", "api", "--tag", "us-central1-docker.pkg.dev/$PROJECT_ID/team5-kickoff-api-verify/api:${_COMMIT_SHA}", "."]
+    },
+    {
+      "id": "build-agent",
+      "name": "gcr.io/cloud-builders/docker",
+      "dir": "source",
+      "args": ["build", "--target", "agent", "--tag", "us-central1-docker.pkg.dev/$PROJECT_ID/team5-kickoff-agent-verify/agent:${_COMMIT_SHA}", "."]
+    },
+    {
+      "id": "push-api-for-pinned-migration-base",
+      "name": "gcr.io/cloud-builders/docker",
+      "args": ["push", "us-central1-docker.pkg.dev/$PROJECT_ID/team5-kickoff-api-verify/api:${_COMMIT_SHA}"]
+    },
+    {
+      "id": "record-api-digest",
+      "name": "gcr.io/cloud-builders/docker",
+      "entrypoint": "sh",
+      "args": ["-c", "docker image inspect 'us-central1-docker.pkg.dev/$PROJECT_ID/team5-kickoff-api-verify/api:${_COMMIT_SHA}' --format '{{index .RepoDigests 0}}' > /workspace/api-digest.txt"]
+    },
+    {
+      "id": "prepare-allowlisted-migrations",
+      "name": "python:3.14.2-slim-bookworm@sha256:e87711ef5c86aaeaa7031718a69db79d334d94c545c709583f651b8185870941",
+      "entrypoint": "python",
+      "args": ["-c", "import sys; from pathlib import Path; sys.path.insert(0,'/workspace/source'); from scripts.prepare_kickoff_migrations import prepare; prepare(Path('/workspace/source'),Path('/workspace/migration-context'),Path('/workspace/api-digest.txt').read_text().strip())"]
+    },
+    {
+      "id": "build-migration",
+      "name": "gcr.io/cloud-builders/docker",
+      "dir": "migration-context",
+      "args": ["build", "--tag", "us-central1-docker.pkg.dev/$PROJECT_ID/team5-kickoff-api-verify/migration:${_COMMIT_SHA}", "."]
+    }
+  ],
+  "images": [
+    "us-central1-docker.pkg.dev/$PROJECT_ID/team5-kickoff-api-verify/api:${_COMMIT_SHA}",
+    "us-central1-docker.pkg.dev/$PROJECT_ID/team5-kickoff-agent-verify/agent:${_COMMIT_SHA}",
+    "us-central1-docker.pkg.dev/$PROJECT_ID/team5-kickoff-api-verify/migration:${_COMMIT_SHA}"
+  ]
+}

@@ -52,6 +52,7 @@ def prepare(
     agent_service: str,
     *,
     contract_confirmed: bool,
+    hosting_site: str | None = None,
 ) -> Path:
     if not contract_confirmed:
         raise ValueError(
@@ -61,9 +62,14 @@ def prepare(
         raise ValueError("Supply actual Cloud Run service names")
     if api_service == agent_service:
         raise ValueError("API and Agent must be separate services")
+    if not hosting_site or not re.fullmatch(
+        r"[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?", hosting_site
+    ):
+        raise ValueError("Supply the verified Firebase Hosting site ID")
     inspect_assets(root)
     config = {
         "hosting": {
+            "site": hosting_site,
             "public": "web/dist",
             "ignore": ["**/.*", "**/node_modules/**"],
             "headers": [
@@ -103,6 +109,7 @@ def main() -> int:
     parser.add_argument("--api-service", default="")
     parser.add_argument("--agent-service", default="")
     parser.add_argument("--contracts-confirmed", action="store_true")
+    parser.add_argument("--site")
     args = parser.parse_args()
     try:
         assets = inspect_assets(ROOT)
@@ -112,6 +119,7 @@ def main() -> int:
                 args.api_service,
                 args.agent_service,
                 contract_confirmed=args.contracts_confirmed,
+                hosting_site=args.site,
             )
         print(
             json.dumps(

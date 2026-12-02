@@ -1,0 +1,4 @@
+# Non-secret foundation inputs only. This does not deploy a Cloud Run service.
+project_id    = "ospsd-team5"
+environment   = "verify"
+public_origin = "https://ospsd-team5.web.app"

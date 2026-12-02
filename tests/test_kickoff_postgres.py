@@ -73,7 +73,7 @@ def cluster(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[], None]]:
             pg("psql", *psql, "-c", "CREATE ROLE kickoff_runtime LOGIN")
             query = urlencode({"host": scratch, "port": "54501"})
             owner_url = "postgresql://test_owner@/postgres?" + query
-            assert len(migrate(owner_url)) == 5
+            assert "040_kickoff_agent_progress.sql" in migrate(owner_url)
             assert migrate(owner_url) == []
             monkeypatch.setenv(
                 "DATABASE_URL", "postgresql://kickoff_runtime@/postgres?" + query

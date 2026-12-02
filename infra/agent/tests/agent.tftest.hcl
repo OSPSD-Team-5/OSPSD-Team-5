@@ -24,7 +24,7 @@ run "scripted_agent_is_bounded_and_private" {
     error_message = "This foundation cannot expose an unauthenticated direct browser endpoint."
   }
   assert {
-    condition     = google_cloud_run_v2_service.agent[0].scaling[0].max_instance_count == 1 && google_cloud_run_v2_service.agent[0].template[0].max_instance_request_concurrency == 1 && google_cloud_run_v2_service.agent[0].template[0].timeout == "90s"
+    condition     = google_cloud_run_v2_service.agent[0].scaling[0].max_instance_count == 1 && google_cloud_run_v2_service.agent[0].template[0].max_instance_request_concurrency == 2 && google_cloud_run_v2_service.agent[0].template[0].timeout == "55s"
     error_message = "Initial concurrency and request time must be bounded."
   }
   assert {
@@ -52,6 +52,28 @@ run "reject_unreviewed_application" {
     release = { commit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", digest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
   }
   expect_failures = [google_cloud_run_v2_service.agent]
+}
+
+run "browser_access_is_explicit" {
+  command = plan
+  variables {
+    application_ready       = true
+    browser_access_reviewed = true
+    api                     = { service_name = "kickoff-api-verify", service_url = "https://kickoff-api-example.run.app", audience = "https://kickoff-api-example.run.app" }
+    release                 = { commit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", digest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+  }
+  assert {
+    condition     = google_cloud_run_v2_service.agent[0].invoker_iam_disabled && google_cloud_run_v2_service.agent[0].ingress == "INGRESS_TRAFFIC_ALL"
+    error_message = "Only reviewed browser mode may bypass platform invocation IAM. Application auth remains required."
+  }
+}
+
+run "reject_unreviewed_browser_access" {
+  command = plan
+  variables {
+    browser_access_reviewed = true
+  }
+  expect_failures = [var.browser_access_reviewed]
 }
 
 run "reject_release_without_api_contract" {

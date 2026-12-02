@@ -2,10 +2,10 @@
 
 Owner: Kristie Lee (Member 4 / Track 5). Prepared with Codex assistance.
 
-Status: infrastructure definition and offline checks only. No Terraform apply,
-GCP IAM/secret change, image push or deployment has been performed by this work.
-No placeholder Agent application is added. Juno's entrypoint and Jim's auth
-functions must exist before the service can be deployed and verified.
+Status: the operator-approved foundation apply created the separate Agent
+repository and runtime service account (two additions, no changes or deletions).
+No Agent Cloud Run service or image was deployed. Merged #73 now supplies the
+entrypoint and authentication handoff; hosted acceptance remains pending.
 
 ## Contract and ownership
 
@@ -54,8 +54,8 @@ does not automatically have access to this new root; CI delivery/IAM is step 6.
 
 ## Access and execution limits
 
-Initial limits: zero minimum instances, one maximum instance, one concurrent
-request, 90-second timeout, 1 CPU and 512 MiB. CPU is request-bound. Juno must stop
+Updated probe limits: zero minimum instances, one maximum instance, two concurrent
+requests, 55-second timeout, 1 CPU and 512 MiB. CPU is request-bound. Juno must stop
 work within a smaller application deadline, persist progress and not rely on work
 continuing after the request. These are conservative probe limits, not load-test
 results or product capacity promises.
@@ -65,7 +65,11 @@ enabled**, with no public invoker grant. This deliberately is not a working publ
 browser route yet. A session cookie alone does not satisfy Cloud Run IAM. Step 5
 must review the single-origin ingress/public-access arrangement with Jim/Juno,
 verify application session/CSRF enforcement, then change platform access as needed.
-Do not disable IAM now merely to make a browser probe pass.
+`browser_access_reviewed=true` now supports the reviewed Firebase arrangement,
+requiring `application_ready=true`. It changes ingress and platform invocation
+checks explicitly, not app authentication. Do not set it merely to make a probe
+pass. [Current deployment handoff](HW3_HOSTING_DEPLOYMENT_HANDOFF.md) records the
+separate API root, exact paths, identity bootstrap and remaining app prerequisites.
 
 An Agent's invoker grant proves only service access. The API must still verify
 identity/token audience and run/session/approval authority in application code.

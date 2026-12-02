@@ -166,3 +166,10 @@ def test_guard_delegates_only_after_protecting_connection(
     monkeypatch.setattr("scripts.run_kickoff_migrations.runpy.run_path", fake_runner)
     assert main() == 0
     assert len(calls) == 1
+
+
+def test_release_sql_bytes_do_not_depend_on_checkout_platform() -> None:
+    root = Path(__file__).resolve().parents[1]
+    assert "/migrations/*.sql text eol=lf" in (root / ".gitattributes").read_text()
+    for migration in (root / "migrations").glob("*.sql"):
+        assert b"\r" not in migration.read_bytes(), migration.name

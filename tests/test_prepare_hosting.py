@@ -40,7 +40,13 @@ def test_unsafe_artifact_is_rejected(built: Path, asset: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("fixture", encoding="utf-8")
     with pytest.raises(ValueError):
-        prepare(built, "kickoff-api", "kickoff-agent", contract_confirmed=True)
+        prepare(
+            built,
+            "kickoff-api",
+            "kickoff-agent",
+            contract_confirmed=True,
+            hosting_site="kickoff-test-site",
+        )
     assert not (built / "firebase.kickoff.local.json").exists()
 
 
@@ -61,13 +67,22 @@ def test_confirmation_required(built: Path) -> None:
 )
 def test_invalid_backends_rejected(built: Path, api: str, agent: str) -> None:
     with pytest.raises(ValueError):
-        prepare(built, api, agent, contract_confirmed=True)
+        prepare(
+            built, api, agent, contract_confirmed=True, hosting_site="kickoff-test-site"
+        )
 
 
 def test_routes_precede_spa_and_overwrite_is_refused(built: Path) -> None:
-    output = prepare(built, "kickoff-api", "kickoff-agent", contract_confirmed=True)
+    output = prepare(
+        built,
+        "kickoff-api",
+        "kickoff-agent",
+        contract_confirmed=True,
+        hosting_site="kickoff-test-site",
+    )
     config = json.loads(output.read_text(encoding="utf-8"))["hosting"]
     assert config["public"] == "web/dist"
+    assert config["site"] == "kickoff-test-site"
     assert [rule["source"] for rule in config["rewrites"]] == [
         "/api{,/**}",
         "/agent{,/**}",
@@ -77,5 +92,24 @@ def test_routes_precede_spa_and_overwrite_is_refused(built: Path) -> None:
     assert config["rewrites"][1]["run"]["serviceId"] == "kickoff-agent"
     before = output.read_bytes()
     with pytest.raises(FileExistsError):
-        prepare(built, "other-api", "other-agent", contract_confirmed=True)
+        prepare(
+            built,
+            "other-api",
+            "other-agent",
+            contract_confirmed=True,
+            hosting_site="kickoff-test-site",
+        )
     assert output.read_bytes() == before
+
+
+@pytest.mark.parametrize("site", [None, "../other", "UPPER", "https://site.web.app"])
+def test_missing_or_invalid_site_is_rejected(built: Path, site: str | None) -> None:
+    with pytest.raises(ValueError, match="site ID"):
+        prepare(
+            built,
+            "kickoff-api",
+            "kickoff-agent",
+            contract_confirmed=True,
+            hosting_site=site,
+        )
+    assert not (built / "firebase.kickoff.local.json").exists()

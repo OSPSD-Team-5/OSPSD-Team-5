@@ -1,0 +1,2 @@
+# Migration checksums use raw bytes: keep Windows and Linux checkouts identical.
+/migrations/*.sql text eol=lf
