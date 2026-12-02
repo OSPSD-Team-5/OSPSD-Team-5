@@ -52,7 +52,8 @@ jobs:
       - name: Validate M2 release draft (offline references only)
         run: uv run python -m scripts.check_kickoff_release infra/kickoff-release.example.json
       - name: Locate PostgreSQL for the migration test
-        # Same disposable-cluster prerequisite as PR #76; no live database secret.
+        # The runner image ships PostgreSQL; tests/test_kickoff_postgres.py
+        # starts its own disposable cluster from these binaries.
         run: |
           bin="$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -n 1)"
           test -x "$bin/initdb" && test -x "$bin/pg_ctl" && test -x "$bin/psql"
