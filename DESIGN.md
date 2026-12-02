@@ -307,7 +307,7 @@ Kristie provisioned the Neon Postgres database `kickoff` and reported successful
 
 Once the UI build, API login flow and minimum Agent request/polling endpoints are available, Kristie will connect the hosting configuration. Verify in a browser that the original paths work, login and provider callbacks bind to the initiating session, and the Agent can use that session through the API. Check CSRF rejection, logout on both routes and the cache headers on user-specific success and error responses. [Hosted verification plan](https://nyu-cwf8604.slack.com/archives/C0C1QGG5R0F/p1795971268592529)
 
-### Track 4 draft and polling
+### Track 4 draft, polling, and publish handoff
 
 | Browser route | Service | Contract |
 | --- | --- | --- |
@@ -315,13 +315,16 @@ Once the UI build, API login flow and minimum Agent request/polling endpoints ar
 | `POST /agent/runs/{run_id}/turns` | Agent | Submit a handout or a clarification. Returns the persisted progress snapshot. |
 | `GET /agent/runs/{run_id}` | Agent | Return the progress snapshot. Each poll charges the user quota once and performs no run-state or token writes. |
 | `POST /agent/runs/{run_id}/cancel` | Agent | Mark the run cancelled. Any model response still in flight is discarded. |
+| `POST /api/plans/{plan_id}/approval` | API | Approve the displayed revision and digest in the browser session. |
+| `POST /agent/runs/{run_id}/plans/{plan_id}/publish` | Agent | Submit the approved revision to the API and return its execution record. |
+| `GET /api/plans/{plan_id}` | API | Read the saved plan and its publish execution. |
 
-Forward each route with its full path. All four routes require the browser's
-`__session`; the three writes require `X-CSRF-Token`. The Agent presents its
-service identity when calling the API. For turns and cancellation it asks the API
-for an operation-scoped token. For progress it calls the API's internal read
-route using service identity and the current browser session; the API checks run
-ownership and revocation on every poll.
+Forward each route with its full path. All routes use the browser's
+`__session`, and writes require `X-CSRF-Token`. The Agent presents its service
+identity when calling the API. For turns, cancellation, and publishing, it asks
+the API for an operation-scoped token. For run progress, it forwards the current
+browser session with its service identity. The API checks ownership and
+revocation on every poll.
 
 Turn bodies use `turn_id` (a browser-generated UUID), `handout`, optional
 `members` and `clarification`, and `previous_turn_id`. Omit the previous ID for
@@ -332,22 +335,25 @@ the latest `turn_id` returns its saved status. A stale predecessor returns
 The snapshot contains `run_id`, `turn_id`, `status`, `draft`, `message`,
 `plan_id` and `revision`.
 Status is `idle`, `working`, `awaiting_input`, `awaiting_approval`,
-`interrupted`, or `cancelled`. A scripted hosting draft contains `assignment_title`,
-`tasks[]` (title, optional owner and due date), and `events[]` (title and
-offset-aware start/end). `message` contains a clarification question when
-`status=awaiting_input`. A displayed draft at this stage is for review.
-Saving an executable plan revision and recording approval belong to Track 2’s
-workflow API.
+`interrupted`, or `cancelled`. New saved drafts return `plan_id` and
+`revision` with `draft` set to null. Progress still reads inline drafts from
+earlier deployments. `message` contains a clarification question when
+`status=awaiting_input`.
 
 The saved-plan adapter maps generated content to Track 2's plan shape. It
 assigns stable task and event IDs within the draft, leaves absent due dates
-and destinations unset, and passes the run ID and turn ID to the plan writer.
-With a plan writer, the Agent saves the first draft and progress returns the
-saved `plan_id` and `revision`. The browser loads
-that plan from `GET /api/plans/{plan_id}` and approves the displayed revision
-and digest. The fake plan API exercises this path in tests. The live writer
-will use #72's final creation and retry contract. Until then, the hosting
-probe uses the inline scripted draft.
+and destinations unset, and saves through
+`POST /api/internal/runs/{run_id}/turns/{turn_id}/plans` with the chat token.
+On a transport error, the Agent may retry the save once within the same
+request budget using the same run, turn, and payload. The API returns the
+plan already saved for that turn.
+
+After the browser approves the saved revision, its publish request sends
+`{revision}` to the Agent. The Agent obtains a publish token and calls the
+API's publish tool once. The API owns the approval check, provider writes,
+and execution record. If a publish response is lost, the browser can read
+the execution through `GET /api/plans/{plan_id}`. A duplicate publish request
+returns the recorded execution without replaying provider writes.
 
 The API stores the latest turn ID and result by run and verified owner using
 migration `040_kickoff_agent_progress`. The Agent holds no database credential.
@@ -356,8 +362,8 @@ reports a 55-second expired claim as interrupted; a new turn can retry without
 reusing the interrupted turn ID. Logout blocks access through the original run.
 The stored draft remains owner-scoped for a later reopen flow.
 
-The request budget is 52 seconds. Model work gets at most 32 seconds and
-leaves nine seconds for the final API call. The scripted model accepts a
+The Agent request budget is 52 seconds. Model work gets at most 32 seconds and
+the turn reserves nine seconds to record its result. The scripted model accepts a
 title line followed by `Task: title` and optional
 `Event: title | 2030-01-04T15:00:00Z | 2030-01-04T15:30:00Z` lines.
 It generates a draft for the hosting probe without calling providers.
