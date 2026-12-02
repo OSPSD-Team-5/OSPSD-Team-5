@@ -1,15 +1,11 @@
 """Translate Agent-generated content into a Track 2 plan draft."""
 
-from typing import Protocol
-from uuid import UUID
-
 from pydantic import BaseModel
 
 from app.kickoff_agent_contracts import (
     Draft,
     DraftEvent,
     DraftTask,
-    PlanReference,
 )
 
 
@@ -30,14 +26,6 @@ class PlanDraft(BaseModel):
 
 class CreatePlan(BaseModel):
     plan: PlanDraft
-
-
-class PlanWriter(Protocol):
-    """Create once for a run and turn, returning the same reference on retry."""
-
-    async def create(
-        self, run_id: UUID, turn_id: UUID, request: CreatePlan, *, grant: dict[str, str]
-    ) -> PlanReference: ...
 
 
 def to_plan(draft: Draft) -> CreatePlan:
@@ -61,8 +49,3 @@ def to_plan(draft: Draft) -> CreatePlan:
             ],
         )
     )
-
-
-def get_plan_writer() -> PlanWriter | None:
-    # The live writer depends on Track 2's final creation contract.
-    return None
