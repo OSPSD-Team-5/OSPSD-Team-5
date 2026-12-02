@@ -13,7 +13,15 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from agent.api import KickoffAPI, PublishRejected, get_api, settings
-from agent.chat import ProgressAnswer, ProgressQuestion, answer, cutoff_from_message
+from agent.chat import (
+    ProgressAnswer,
+    ProgressModelUnavailable,
+    ProgressQuestion,
+    ProgressToolModel,
+    answer,
+    cutoff_from_message,
+    model_cutoff,
+)
 from agent.gemini_model import GeminiDraftModel
 from agent.model import Model, ScriptedModel
 from agent.plan_adapter import to_plan
@@ -27,7 +35,7 @@ from app.kickoff_agent_contracts import (
     TurnInterrupted,
     TurnResult,
 )
-from app.kickoff_plans import PLAN_ERRORS, PlanExecution
+from app.kickoff_plans import PLAN_ERRORS, PlanError, PlanExecution, plan_error_handler
 from app.kickoff_progress import check_cutoff, parse_zone
 from app.kickoff_publish import PublishRequest
 
@@ -36,6 +44,7 @@ MODEL_SECONDS = 32
 SAVE_SECONDS = 9
 logger = logging.getLogger(__name__)
 app = FastAPI(title="Kickoff Agent")
+app.add_exception_handler(PlanError, plan_error_handler)
 
 
 def get_model() -> Model:
@@ -53,6 +62,24 @@ def get_model() -> Model:
 
 API = Annotated[KickoffAPI, Depends(get_api)]
 DraftModel = Annotated[Model, Depends(get_model)]
+
+
+def get_progress_model() -> ProgressToolModel | None:
+    model = get_model()
+    return model.progress_tool if isinstance(model, GeminiDraftModel) else None
+
+
+ProgressModel = Annotated[ProgressToolModel | None, Depends(get_progress_model)]
+
+
+def require_execution() -> None:
+    if os.getenv("KICKOFF_AGENT_EXECUTION_PAUSED") == "true":
+        raise PlanError(
+            503,
+            "execution_paused",
+            "Drafting and publishing are temporarily paused.",
+            step="validate",
+        )
 
 
 @app.middleware("http")
@@ -106,12 +133,27 @@ async def progress(run_id: UUID, request: Request, api: API) -> RunProgress:
 
 @app.post("/agent/runs/{run_id}/chat")
 async def chat(
-    run_id: UUID, body: ProgressQuestion, request: Request, api: API
+    run_id: UUID,
+    body: ProgressQuestion,
+    request: Request,
+    api: API,
+    model: ProgressModel,
 ) -> ProgressAnswer | ClarificationNeeded:
     zone = parse_zone(body.timezone)
-    cutoff = cutoff_from_message(body.message)
-    if cutoff is None:
+    if model is None:
+        cutoff = cutoff_from_message(body.message)
+    else:
         await api.progress(request, run_id)
+        try:
+            async with asyncio.timeout(MODEL_SECONDS):
+                cutoff = await model_cutoff(body.message, model)
+        except TimeoutError, ProgressModelUnavailable:
+            raise HTTPException(
+                503, "The progress model is unavailable. Try again shortly."
+            ) from None
+    if cutoff is None:
+        if model is None:
+            await api.progress(request, run_id)
         return ClarificationNeeded(
             message="Which date should I check through? Use YYYY-MM-DD."
         )
@@ -119,7 +161,7 @@ async def chat(
     return answer(result)
 
 
-@app.post("/agent/runs/{run_id}/turns")
+@app.post("/agent/runs/{run_id}/turns", dependencies=[Depends(require_execution)])
 async def turn(
     run_id: UUID,
     body: Turn,
@@ -173,6 +215,7 @@ async def cancel(run_id: UUID, request: Request, api: API) -> RunProgress:
     "/agent/runs/{run_id}/plans/{plan_id}/publish",
     response_model=PlanExecution,
     responses=PLAN_ERRORS,
+    dependencies=[Depends(require_execution)],
 )
 async def publish(
     run_id: UUID, plan_id: UUID, body: PublishRequest, request: Request, api: API

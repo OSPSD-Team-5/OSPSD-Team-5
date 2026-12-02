@@ -29,10 +29,11 @@ run "scripted_agent_is_bounded_and_private" {
   }
   assert {
     condition = { for env in google_cloud_run_v2_service.agent[0].template[0].containers[0].env : env.name => env.value } == {
-      KICKOFF_MODEL_BACKEND = "scripted"
-      KICKOFF_API_BASE_URL  = "https://kickoff-api-example.run.app"
-      KICKOFF_API_AUDIENCE  = "https://kickoff-api-example.run.app"
-      KICKOFF_RELEASE       = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      KICKOFF_AGENT_EXECUTION_PAUSED = "false"
+      KICKOFF_MODEL_BACKEND          = "scripted"
+      KICKOFF_API_BASE_URL           = "https://kickoff-api-example.run.app"
+      KICKOFF_API_AUDIENCE           = "https://kickoff-api-example.run.app"
+      KICKOFF_RELEASE                = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     }
     error_message = "Agent settings must contain no DB, provider grant, service-account key or model key in scripted mode."
   }
@@ -59,12 +60,17 @@ run "browser_access_is_explicit" {
   variables {
     application_ready       = true
     browser_access_reviewed = true
+    execution_paused        = true
     api                     = { service_name = "kickoff-api-verify", service_url = "https://kickoff-api-example.run.app", audience = "https://kickoff-api-example.run.app" }
     release                 = { commit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", digest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
   }
   assert {
     condition     = google_cloud_run_v2_service.agent[0].invoker_iam_disabled && google_cloud_run_v2_service.agent[0].ingress == "INGRESS_TRAFFIC_ALL"
     error_message = "Only reviewed browser mode may bypass platform invocation IAM. Application auth remains required."
+  }
+  assert {
+    condition     = one([for env in google_cloud_run_v2_service.agent[0].template[0].containers[0].env : env.value if env.name == "KICKOFF_AGENT_EXECUTION_PAUSED"]) == "true"
+    error_message = "The operator pause must reach the Agent service."
   }
 }
 

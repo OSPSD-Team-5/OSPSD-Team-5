@@ -62,6 +62,12 @@ variable "browser_access_reviewed" {
   }
 }
 
+variable "execution_paused" {
+  type        = bool
+  default     = false
+  description = "Pause admission to Agent draft and publish endpoints while reads remain available."
+}
+
 variable "model" {
   type = object({
     backend = optional(string, "scripted")

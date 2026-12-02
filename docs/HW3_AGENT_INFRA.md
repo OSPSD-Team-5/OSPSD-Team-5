@@ -52,6 +52,14 @@ runtime service account has no project-wide roles: only optional access to one
 model secret and invoker on the specified API. The existing deployer identity
 does not automatically have access to this new root; CI delivery/IAM is step 6.
 
+To select Gemini for a reviewed Agent rollout, add
+`-var-file=gemini.tfvars.example` after the existing Agent deployment inputs
+in the `terraform -chdir=infra/agent plan` command. The opt-in file references
+`kickoff-gemini-api-key` version 1. Check that the version is enabled in Secret
+Manager before applying the plan. For a different secret reference, copy the
+file to a local `.tfvars` file and edit the name and version there. Use the
+Agent's existing deployment state and review the plan before applying it.
+
 ## Access and execution limits
 
 Updated probe limits: zero minimum instances, one maximum instance, two concurrent

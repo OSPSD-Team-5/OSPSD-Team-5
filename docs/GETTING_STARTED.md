@@ -53,6 +53,9 @@ In `CALENDAR_MODE=kickoff`, the legacy M1 shared-account endpoint (`POST /workfl
 2. Pick a quick cutoff pill (or choose any date) and click **Check**.
 3. Kickoff reads open Trello cards and upcoming Calendar milestones and groups them by day with direct links back to each service.
 
+To ask in chat, choose **Ask Agent**. Enter a question like
+“What’s left before 2026-12-10?” and reply with a date if the Agent asks for one.
+
 ## 5. Regenerate the OpenAPI Client and Run Checks
 
 Whenever the Python API routes or schemas change, regenerate the typed frontend client and verify no drift:

@@ -319,15 +319,25 @@ with `message` and optional IANA `timezone` (defaults to UTC). Ask
 cannot identify a cutoff from either form, it checks run ownership and
 asks for a date without calling providers.
 
+From **Upcoming**, choose **Ask Agent** to start a conversation. The browser
+creates one run for the conversation and reuses it for the date reply.
+
+The scripted backend takes an explicit ISO cutoff. Gemini proposes the
+`check_progress` tool with one `cutoff_date` argument. Before contacting the
+model, the Agent verifies the session and run. Unknown tools, extra arguments
+and dates that differ from the user's explicit cutoff cannot reach the
+provider read. The model can try once more with correction feedback, within
+32 seconds total. The Agent dispatches at most one progress read and asks
+for clarification if there is no valid call.
+
 For a valid cutoff, the Agent obtains a progress-scoped token and reads
 `GET /api/internal/runs/{run_id}/progress/whats-left`. The API verifies
 run ownership and uses the signed-in user's connections. Only the cutoff
 and time zone are sent as query parameters. The chat reply lists confirmed
 items, unconfirmed Trello tasks, providers that need reconnecting, and
-providers whose reads failed. An empty confirmed list is described as
-such even when some reads failed. The chat handles this read with a fixed
-intent parser and uses no model or provider write. This endpoint is
-separate from the existing Upcoming screen's direct API request.
+providers whose reads failed. The Agent formats this response in code and
+keeps provider records out of the Gemini prompt. The same Upcoming screen
+also has a date picker that reads the API directly.
 
 ### Track 4 draft, polling, and publish handoff
 
@@ -390,6 +400,16 @@ title line followed by `Task: title` and optional
 `Event: title | 2030-01-04T15:00:00Z | 2030-01-04T15:30:00Z` lines.
 It generates a draft for the hosting probe without calling providers.
 
+Set the reviewed Agent Terraform input `execution_paused=true` to stop
+admitting draft and publish requests. The resulting Agent revision applies
+`KICKOFF_AGENT_EXECUTION_PAUSED=true` and returns `503 execution_paused` before
+requesting write authority. Progress reads, saved-plan reads and cancellation
+remain available. With Firebase revision pinning, promote the paused revision
+through the Hosting rollout and confirm the public route reaches it. Review
+execution records for work admitted before the pause. To resume, promote a
+revision with `execution_paused=false` and verify saved-plan progress before
+starting a new publish.
+
 From the repository root, start the Agent with
 `uv run uvicorn agent.main:app --host 0.0.0.0 --port "${PORT:-8080}" --no-access-log`.
 Build the separate Cloud Run image with `docker build --target agent .` from
@@ -416,6 +436,15 @@ data. It requests JSON with a bounded output and validates it against the same
 draft types used by the scripted model. A provider block produces a local
 clarification message. Timeouts, quota errors, incomplete responses and
 invalid drafts produce `interrupted`. The model call receives no connected
-account credentials or tools.
+account credentials. The drafting request has no callable tools.
+
+Run `uv run python -m scripts.evaluate_kickoff_model --dry-run` to list the
+synthetic fixtures and prompts. With a confirmed Gemini Free tier project and
+the configured model name and key, run
+`uv run python -m scripts.evaluate_kickoff_model --confirm-free-tier` to record
+five attempts per scenario. The JSON lines include outcomes, latency, model
+version, finish reasons and reported token usage. The fixtures include a draft
+injection case beside its control. This checks drafting and tool selection.
+Use the integrated scenario and provider readback for evidence of external effects.
 
 For the external check, arrange course-staff test access where required. A student outside Team 5 follows the getting-started page, signs in, connects all three providers, completes a scenario, returns later and disconnects one provider. Record the tested revision, result and any fixes after the walkthrough.

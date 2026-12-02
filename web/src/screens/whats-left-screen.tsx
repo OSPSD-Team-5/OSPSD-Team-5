@@ -20,6 +20,7 @@ import {
   getInitials,
   safeExternalUrl,
 } from "@/lib/utils";
+import { ProgressChatScreen } from "@/screens/progress-chat-screen";
 
 const QUICK_CUTOFFS = [
   { label: "Tomorrow", date: "2026-11-30" },
@@ -39,7 +40,8 @@ function groupByDay(items: WhatsLeftItem[], timeZone: string): Array<[string, Wh
 }
 
 export function WhatsLeftScreen() {
-  const { previewMode } = useAppContext();
+  const { previewMode, session } = useAppContext();
+  const [chatOpen, setChatOpen] = useState(false);
 
   const [cutoffInput, setCutoffInput] = useState("2026-12-01");
   const [questionInput, setQuestionInput] = useState("What's left before Tuesday?");
@@ -65,6 +67,7 @@ export function WhatsLeftScreen() {
       }
       return queryWhatsLeft({ ...submitted, timezone });
     },
+    enabled: !chatOpen || previewMode,
     retry: false,
   });
 
@@ -101,6 +104,19 @@ export function WhatsLeftScreen() {
       query.data.unavailableProviders.length > 0),
   );
 
+  if (chatOpen && !previewMode) {
+    return (
+      <ProgressChatScreen
+        key={
+          session.authenticated
+            ? `${session.user?.id ?? ""}:${session.csrfToken ?? ""}`
+            : "signed-out"
+        }
+        onClose={() => setChatOpen(false)}
+      />
+    );
+  }
+
   return (
     <div className="flex flex-1 flex-col">
       {/* Top contextual header */}
@@ -110,6 +126,11 @@ export function WhatsLeftScreen() {
           <span className="text-muted-foreground text-xs">Read-only · Trello & Calendar</span>
         </div>
         <div className="flex items-center gap-1.5">
+          {!previewMode ? (
+            <Button variant="outline" size="sm" onClick={() => setChatOpen(true)}>
+              Ask Agent
+            </Button>
+          ) : null}
           {QUICK_CUTOFFS.map((preset) => {
             const active = submitted.cutoffDate === preset.date;
             return (

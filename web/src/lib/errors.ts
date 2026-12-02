@@ -8,6 +8,7 @@ export type ApiErrorCode =
   | "destination_unavailable"
   | "provider_uncertain"
   | "session_ended"
+  | "execution_paused"
   | "conflict"
   | "rate_limited"
   | "unauthorized"
@@ -97,6 +98,10 @@ const ERROR_COPY: Record<ApiErrorCode, { title: string; guidance: string }> = {
     title: "Service temporarily unavailable",
     guidance: "Check that the provider is configured and connected, then retry once it recovers.",
   },
+  execution_paused: {
+    title: "Drafting and publishing are paused",
+    guidance: "You can still open saved plans and check progress. Try again once work resumes.",
+  },
   unauthorized: {
     title: "Session expired",
     guidance: "Sign in again on the Connections page to continue.",
@@ -169,6 +174,7 @@ function isApiErrorCode(code: string): code is ApiErrorCode {
     code === "destination_unavailable" ||
     code === "provider_uncertain" ||
     code === "session_ended" ||
+    code === "execution_paused" ||
     code === "conflict" ||
     code === "rate_limited" ||
     code === "unauthorized" ||
