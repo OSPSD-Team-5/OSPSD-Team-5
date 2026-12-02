@@ -54,8 +54,9 @@ R = safe launch, interruption and recovery of those scenarios.
 ## T5-05: Connect web hosting and browser routes
 
 December 1: [pinned PR integration review](HW3_HOSTING_REVIEW.md) and an anonymous
-routing probe are prepared. The clean UI source and application route contracts
-still block deployment; hosted/browser acceptance has not been performed.
+routing probe are prepared. Base UI #70 is now integrated; live wiring #77,
+Agent writer/publish implementation and runtime grant-key/test-user configuration
+remain pending. Hosted/browser acceptance has not been performed.
 
 - Supports S1/S2; owner Kristie; depends on T5-01 and UI/agent route/build contracts.
 - Done: agreed public origin serves UI and routes API/agent interaction correctly;
@@ -65,7 +66,8 @@ still block deployment; hosted/browser acceptance has not been performed.
 ## T5-06: Extend M2 delivery and release manifests
 
 Offline preparation: [M2 delivery audit and manifest](HW3_M2_DELIVERY.md).
-The draft validator is available; actual M2 build/deploy/smoke is still pending.
+The draft validator is available; image build/isolated smoke are complete for
+58c2a5d. Service deployment and authenticated hosted smoke remain pending.
 December 1: [migration delivery preparation](HW3_MIGRATION_DELIVERY.md) adds an
 allowlisted image context and strict-TLS execution guard. Follow-up removes legacy
 bootstrap grants, checks the target DB and fixes Linux type checking. Kristie
@@ -75,7 +77,9 @@ smoke passed. Kristie applied initial migrations 001-005/040; independent Cloud
 Run runtime TLS/schema/ACL verification passed. OAuth/grant-key configuration and
 service/UI deployment remain pending. December 2 follow-up: M2 #70/#72/#74/#75
 are integrated; #76-equivalent mandatory PostgreSQL CI and guarded 006 upgrade
-preparation are added. 006 has not been applied. Jim's six provider entries have
+preparation are added. Candidate 58c2a5d subsequently passed all CI; 006 was
+applied and independently verified (32 runtime checks). Three new image digests
+and isolated smoke passed; current evidence is `evidence/HW3_M2_DELIVERY_58c2a5d.json`. Jim's six provider entries have
 version 1 enabled; grant key/testers and live Agent writer/publish remain open.
 See [deployment handoff](HW3_HOSTING_DEPLOYMENT_HANDOFF.md).
 

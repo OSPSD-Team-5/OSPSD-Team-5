@@ -5,7 +5,9 @@ December 2 update: images for historical candidate `715fea6` were published and
 isolated digest smoke passed. Kristie applied the initial six migrations and
 independent Cloud Run runtime TLS/schema/ACL checks passed. Latest M2 now adds
 006; [guarded upgrade](HW3_SCHEMA_UPGRADE.md) and mandatory disposable PostgreSQL
-CI are prepared, but 006 has not been applied by this work. No M2 hosted
+CI were prepared; 006 is now applied for `58c2a5d` and all 32 independent
+runtime metadata checks passed. Three new image digests and isolated smoke are
+recorded in `docs/evidence/HW3_M2_DELIVERY_58c2a5d.json`. No M2 hosted
 acceptance is claimed. The December 1 baseline below is retained as history;
 local Docker repair is not required when runner-based image checks are used.
 Current status: [deployment handoff](HW3_HOSTING_DEPLOYMENT_HANDOFF.md).

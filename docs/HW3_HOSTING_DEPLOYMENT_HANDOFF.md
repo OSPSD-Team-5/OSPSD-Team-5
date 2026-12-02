@@ -2,8 +2,10 @@
 
 Kristie, Track 5. December 1, 2026. Prepared with Codex assistance.
 Status: foundation apply approved and performed; runtime deployment remains pending.
-Remote API/Agent/migration image publication completed at candidate `715fea6`.
-Kristie applied the initial six migrations; independent runtime DB/ACL checks passed.
+Current prepared candidate: `58c2a5d`. The seven migrations (001-006 and 040)
+are applied; independent runtime schema/ACL/TLS verification passed. New pinned
+API/Agent/migration images and isolated digest smoke are complete. Earlier
+`715fea6` artifacts/evidence remain historical and were not relabeled.
 No M2 API/Agent service, UI deployment or hosted acceptance has been completed.
 Secret version readiness is checked separately below; values never enter this document.
 
@@ -102,7 +104,8 @@ Runtime identities: `team5-agent-verify` and `team5-api-verify`; builder identit
 Agent numeric subject: `113071899536238690531`.
 The repositories are `team5-kickoff-agent-verify` and
 `team5-kickoff-api-verify` in `us-central1`. The eight secret containers were initially empty; the operator has now uploaded
-`DATABASE_URL` version `1`. OAuth client values and the grant key remain pending. For subsequent plans use
+`DATABASE_URL` version `1`. The six provider client entries also have version 1;
+the grant-key version remains unresolved. For subsequent plans use
 the existing operator ADC/permissions. If ADC is unavailable, the operator must authenticate
 with `gcloud auth application-default login`; do not send credential files/tokens.
 These commands initialize separate state prefixes and **plan**, not apply:
@@ -172,7 +175,7 @@ References: [custom build identity](https://docs.cloud.google.com/build/docs/sec
 [build configuration](https://docs.cloud.google.com/build/docs/build-config-file-schema).
 
 Apply the selected migration set only after its compatibility/recovery review.
-Current merged source has 001-005 and 040; #72 adds 006. The runner sorts by file
+Current merged source contains 001-006 and 040. The runner sorts by file
 name; schema-count inspection is not compatibility proof. The initial test DB set was subsequently applied by Kristie and verified below;
 additional Track 2 migrations still require a coordinated review. See `HW3_MIGRATION_DELIVERY.md`.
 `.gitattributes` pins migration SQL to LF because the runner hashes raw bytes.
@@ -214,9 +217,9 @@ first hosted probe. #75's real-model support is not part of this acceptance.
 - Gemini #75 is merged, using the existing model backend/name/API-key settings.
   Scripted remains the initial hosted mode; paid/free-tier model verification
   and key/quota setup are separate Juno-owned work.
-- Migration 006 and its grants still need operator execution on the initialized
-  DB. [Guarded upgrade](HW3_SCHEMA_UPGRADE.md) verifies the recorded six versions
-  and source before allowing 006; do not rerun empty-schema initialization.
+- Migration 006 and its grants are now applied and independently verified for
+  `58c2a5d`; [executed upgrade](HW3_SCHEMA_UPGRADE.md) records the source/ledger
+  checks and exact runtime permissions. Do not rerun empty-schema initialization.
 
 This handoff does not claim a deployed revision, completed product scenario or
 launch readiness for the new integrated candidate.
@@ -323,12 +326,11 @@ or scheduled workload. Its execution/spec remain inspectable in Cloud Run.
 See `docs/evidence/HW3_M2_RUNTIME_DB_715fea6.json`. The job representation follows
 Google's [Cloud Run Job schema](https://docs.cloud.google.com/run/docs/reference/yaml/v1#cloud-run-job-yaml).
 
-Current next gate: obtain Jim's confirmed OAuth app settings and existing/agreed
-grant key, then deploy the services and integrate the real UI. The current initial
-schema is ready; any new Track 2 migration requires its own compatibility review.
-The DB secret no longer blocks preparation; schema initialization was subsequently reported successful; seven other
-runtime secrets still block a functional service, and runtime schema verification
-is recorded separately below. Do not mark bundle 2 complete.
+Current next gate: resolve the persistent grant key and test-user eligibility,
+then configure the services and integrate the real UI/Agent handoff. DB schema,
+DB secret version 1 and the six provider client entries no longer block this
+configuration step. New migrations beyond the verified seven-pair set require
+a separate compatibility review. Runtime verification is recorded below. Do not mark bundle 2 complete.
 
 
 ### Initial schema on the empty test database
@@ -382,11 +384,37 @@ application/grant-key secrets. No M2 API/Agent service or UI has been deployed.
 ## Next operation after this preparation commit
 
 Use the [006 upgrade guide](HW3_SCHEMA_UPGRADE.md). Offline inspection may run
-now; pin a full candidate commit before owner inspection/execution. This work
-has not contacted the DB or applied 006. Confirm recovery/compatibility, perform
-read-only ledger inspection, then apply 006 in the next work bundle and verify
-runtime schema/ACLs independently. A rolled-back image cannot undo schema changes.
+now; pin a full candidate commit before owner inspection/execution. The subsequent 58c2a5d operation completed read-only ledger inspection,
+applied only 006 and independently verified runtime schema/ACLs. The procedure
+below is historical preparation; no repeat execution is required. A rolled-back image cannot undo schema changes.
 The CI prerequisite mirrors unmerged #76 rather than claiming that PR is merged.
 Real PostgreSQL execution is required on the Ubuntu runner; a local Windows skip
 is recorded as a skip, never an acceptance result. Existing live evidence is
 retained without rewriting its candidate or implying it covers these new changes.
+
+
+## Current delivery checkpoint: ready for service configuration
+
+[Consolidated evidence](evidence/HW3_M2_DELIVERY_58c2a5d.json) records:
+- Seven successful GitHub Checks jobs, including mandatory real PostgreSQL.
+- Cloud Build `d1540d1a-e12f-4c30-b988-5fd650b46279`: three published digests.
+- Isolated image smoke `108a3371-28fd-4d78-ac12-3cdadeee5686`: API, scripted Agent,
+  seven SQL pairs and default migration refusal passed without runtime secrets.
+- Operator-reported 006 success and independent runtime execution
+  `team5-kickoff-db-check-58c2a5d-wnd5v`: 32 checks passed with no probe writes.
+
+Non-secret deployment inputs are recorded in that evidence: actual image digests,
+project/region/site/origin, service names, Agent numeric subject
+`113071899536238690531`, DB secret version 1, provider client versions 1 and
+scripted initial mode. Grant-key version, canonical API URI/audience and final
+web artifact remain unresolved. The grant-key entry still had no versions in
+this operation's read-only metadata inspection. Do not invent those references
+or set application/browser review flags just to produce an apply plan.
+
+Next bundle: resolve the persistent grant key/test users, final UI/Agent handoff,
+configure API privately and capture its actual URI, configure Agent identity and
+then review browser access/Hosting. #77 is still open, and the live PlanWriter
+and Agent publish trigger are absent in this candidate. Initial auth/routing
+verification and full workflow acceptance must report their different scopes.
+This checkpoint has not deployed a public API/Agent service or UI. No paid Gemini
+call, workload measurement, restore drill or launch approval is claimed.

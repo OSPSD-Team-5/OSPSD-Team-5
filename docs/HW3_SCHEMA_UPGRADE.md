@@ -1,11 +1,12 @@
 # Guarded 006 schema upgrade
 
 Owner: Kristie Lee, Track 5. Prepared with Codex assistance.
-Status: operator tooling; no database execution by preparing this document.
+Status: 006 was applied for candidate 58c2a5d; independent runtime verification
+and image preparation passed. The executed procedure and results are below.
 
 ## What this changes
 
-The shared database already has migrations 001-005 and 040 from candidate
+Before this upgrade, the shared database had migrations 001-005 and 040 from candidate
 `715fea6`. Merged #72 adds `006_kickoff_plans.sql` and its grants, including
 `origin_turn_id` and `approved_session`. #74 needs no extra SQL. Migration order
 is checked by recorded filename/checksum, not a single highest version: 006 may
@@ -103,3 +104,48 @@ applies the initial six including 040, adds only 006, verifies no-op on repeat a
 checks limited runtime grants. Local Windows without PG binaries skips that
 fixture; CI locates the runner's binaries and fails if it skips. Source preparation
 and simulated tests are not substitutes for the CI PostgreSQL result.
+
+
+## Recovery scope for the 58c2a5d upgrade
+
+006 only creates the three plan tables, indexes, foreign keys into existing
+accounts, and explicit runtime grants. It does not alter or delete rows/columns
+in the six previously migrated tables. The inner runner applies 006 plus its
+ledger record in one transaction; an error before commit rolls that transaction
+back. After an uncertain response, inspect the ledger instead of assuming rollback.
+
+For an application regression after a committed upgrade, preserve the 006 tables,
+ledger and any new records. The prior `715fea6` API/Agent images still have their
+published digests in the earlier evidence and do not query these new tables.
+Returning to those images restricts functionality to the previous scope; it does
+not undo 006 or provide saved-plan access. Keep DB roles/configuration and any
+established grant encryption key stable. Prefer a reviewed forward fix when the
+new workflow is needed. Do not drop tables or edit checksums to force a rollback.
+
+This is a source/transaction compatibility assessment, not a completed backup
+restore drill, RTO/RPO measurement or launch decision. Corruption or unexpected
+schema/data requires the separate recovery runbook and actual restore point.
+
+
+## Executed result: 58c2a5d
+
+Candidate `58c2a5dbebfe4e717763ae20c1f5a3ce44b931ca` passed all seven GitHub
+Checks jobs, including the real PostgreSQL upgrade/no-op regression and the
+must-run guard ([run 46934902504](https://github.com/OSPSD-Team-5/OSPSD-Team-5/actions/runs/46934902504)).
+Kristie's owner-side read-only inspection found exactly 006 pending, with the
+six earlier checksums intact. Explicit execution returned only
+`006_kickoff_plans.sql` as applied, exit code 0. No owner URI was persisted.
+
+Independent Cloud Run execution `team5-kickoff-db-check-58c2a5d-wnd5v` used the
+new API digest and runtime DB secret version 1. All 32 read-only metadata checks
+passed: three plan tables, SELECT/INSERT, exact column-level UPDATE sets,
+retry-safe run/turn uniqueness, strict TLS/channel binding and limited role
+flags. DELETE, table-wide UPDATE, public CREATE and ledger SELECT stayed denied.
+No user rows or application state were changed by this probe.
+
+The new API/Agent/migration images were published and all four isolated digest
+smoke steps passed. See [delivery evidence](evidence/HW3_M2_DELIVERY_58c2a5d.json)
+for exact digests, build/execution links and provenance. This closes the 006
+upgrade/image-preparation work, not hosted authentication or S1/S2 acceptance.
+The earlier inspection/command sections are retained as the executed procedure;
+do not rerun migration merely to reproduce the success report.
