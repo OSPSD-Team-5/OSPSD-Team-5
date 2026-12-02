@@ -13,7 +13,16 @@ from fastapi.responses import JSONResponse
 
 from agent.api import KickoffAPI, get_api, settings
 from agent.model import Model, ScriptedModel
-from app.kickoff_agent_contracts import RunProgress, Turn, TurnInterrupted, TurnResult
+from agent.plan_adapter import PlanWriter, get_plan_writer, to_plan
+from app.kickoff_agent_contracts import (
+    DraftReady,
+    ReviewReady,
+    RunProgress,
+    StoredTurnResult,
+    Turn,
+    TurnInterrupted,
+    TurnResult,
+)
 
 REQUEST_SECONDS = 52
 MODEL_SECONDS = 32
@@ -30,6 +39,7 @@ def get_model() -> Model:
 
 API = Annotated[KickoffAPI, Depends(get_api)]
 DraftModel = Annotated[Model, Depends(get_model)]
+PlanAPI = Annotated[PlanWriter | None, Depends(get_plan_writer)]
 
 
 @app.middleware("http")
@@ -83,7 +93,12 @@ async def progress(run_id: UUID, request: Request, api: API) -> RunProgress:
 
 @app.post("/agent/runs/{run_id}/turns")
 async def turn(
-    run_id: UUID, body: Turn, request: Request, api: API, model: DraftModel
+    run_id: UUID,
+    body: Turn,
+    request: Request,
+    api: API,
+    model: DraftModel,
+    writer: PlanAPI,
 ) -> RunProgress:
     claim, grant = await api.claim(request, run_id, body)
     if not claim.claimed:
@@ -100,7 +115,24 @@ async def turn(
                 result = await model.draft(body)
         except TimeoutError:
             pass
-    return await api.finish(run_id, body.turn_id, result, grant)
+    review: StoredTurnResult
+    if not isinstance(result, DraftReady):
+        review = result
+    elif writer is None:
+        review = ReviewReady(draft=result.draft)
+    else:
+        try:
+            async with asyncio.timeout_at(deadline - SAVE_SECONDS):
+                current = await api.progress(request, run_id)
+                if current.status != "working" or current.turn_id != body.turn_id:
+                    return current
+                reference = await writer.create(
+                    run_id, body.turn_id, to_plan(result.draft), grant=grant
+                )
+                review = ReviewReady(plan=reference)
+        except TimeoutError:
+            review = TurnInterrupted()
+    return await api.finish(run_id, body.turn_id, review, grant)
 
 
 @app.post("/agent/runs/{run_id}/cancel")

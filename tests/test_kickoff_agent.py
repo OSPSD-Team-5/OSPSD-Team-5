@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -19,8 +19,9 @@ from sqlalchemy import text
 from agent import main
 from agent.api import KickoffAPI, get_api
 from agent.model import ScriptedModel
+from agent.plan_adapter import CreatePlan, get_plan_writer
 from app import kickoff_limits, kickoff_run_access
-from app.kickoff_agent_contracts import Turn, TurnResult
+from app.kickoff_agent_contracts import PlanReference, Turn, TurnResult
 from app.kickoff_sessions import SessionStore
 from app.main import app
 from tests.kickoff_fixtures import ORIGIN, GoogleStub, browser
@@ -120,6 +121,71 @@ def test_draft_progress_is_durable_and_polling_does_not_mint_tokens(
     )
 
 
+def test_saved_plan_reference_is_the_only_draft_source(
+    agent_client: TestClient,
+    google: GoogleStub,
+    store: SessionStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, headers, path = start(google)
+    run_id = UUID(path.rsplit("/", 1)[-1])
+    turn_id = uuid4()
+    saved = PlanReference(plan_id=uuid4(), revision=1)
+    writes: list[tuple[UUID, UUID, CreatePlan]] = []
+
+    class FakePlanAPI:
+        async def create(
+            self,
+            run_id: UUID,
+            turn_id: UUID,
+            request: CreatePlan,
+            *,
+            grant: dict[str, str],
+        ) -> PlanReference:
+            assert "X-Kickoff-Run-Token" in grant
+            writes.append((run_id, turn_id, request))
+            return saved
+
+    monkeypatch.setitem(main.app.dependency_overrides, get_plan_writer, FakePlanAPI)
+    body = {"turn_id": str(turn_id), "handout": HANDOUT}
+    response = agent_client.post(path + "/turns", json=body, headers=headers)
+    assert response.status_code == 200
+    result = response.json()
+    assert result["status"] == "awaiting_approval"
+    assert result["plan_id"] == str(saved.plan_id) and result["revision"] == 1
+    assert result["draft"] is None
+
+    store.engine.dispose()
+    with TestClient(main.app, base_url=ORIGIN) as restarted:
+        assert restarted.get(path, headers=headers).json() == result
+    assert (
+        agent_client.post(path + "/turns", json=body, headers=headers).json() == result
+    )
+
+    [(saved_run, saved_turn, request)] = writes
+    assert (saved_run, saved_turn) == (run_id, turn_id)
+    assert request.model_dump(mode="json", exclude_none=True) == {
+        "plan": {
+            "assignment_title": "Kickoff fixture",
+            "tasks": [{"id": "t1", "title": "Read the rubric", "owner": ""}],
+            "events": [
+                {
+                    "id": "e1",
+                    "title": "Review",
+                    "start": "2030-01-04T15:00:00Z",
+                    "end": "2030-01-04T15:30:00Z",
+                }
+            ],
+        }
+    }
+    with store.engine.connect() as db:
+        stored = db.scalar(text("SELECT result_json FROM kickoff_agent_progress"))
+    assert json.loads(stored) == {
+        "status": "awaiting_approval",
+        "plan": saved.model_dump(mode="json"),
+    }
+
+
 def test_agent_denies_wrong_owner_missing_csrf_and_revoked_session(
     agent_client: TestClient, google: GoogleStub
 ) -> None:
@@ -156,7 +222,21 @@ def test_cancelled_run_discards_an_in_flight_draft(
             await asyncio.to_thread(release.wait, 5)
             return await ScriptedModel().draft(turn)
 
+    class CancelledPlanAPI:
+        async def create(
+            self,
+            run_id: UUID,
+            turn_id: UUID,
+            request: CreatePlan,
+            *,
+            grant: dict[str, str],
+        ) -> PlanReference:
+            pytest.fail("Cancelled turns must not start a plan save.")
+
     monkeypatch.setitem(main.app.dependency_overrides, main.get_model, PausedModel)
+    monkeypatch.setitem(
+        main.app.dependency_overrides, get_plan_writer, CancelledPlanAPI
+    )
     _, headers, path = start(google)
     body = {"turn_id": str(uuid4()), "handout": HANDOUT}
     with ThreadPoolExecutor(1) as pool:

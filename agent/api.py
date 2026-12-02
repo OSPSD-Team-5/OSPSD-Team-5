@@ -11,7 +11,7 @@ import httpx
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ValidationError
 
-from app.kickoff_agent_contracts import Claim, RunProgress, Turn, TurnResult
+from app.kickoff_agent_contracts import Claim, RunProgress, StoredTurnResult, Turn
 
 CREDENTIAL_URL = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity"
 MESSAGE = {
@@ -143,14 +143,18 @@ class KickoffAPI:
         return claim, headers
 
     async def finish(
-        self, run_id: UUID, turn_id: UUID, result: TurnResult, headers: dict[str, str]
+        self,
+        run_id: UUID,
+        turn_id: UUID,
+        result: StoredTurnResult,
+        headers: dict[str, str],
     ) -> RunProgress:
         return await self._call(
             "PUT",
             f"{self._path(run_id)}/turns/{turn_id}",
             headers,
             RunProgress,
-            result.model_dump_json(),
+            result.model_dump_json(exclude_none=True),
         )
 
     async def cancel(self, request: Request, run_id: UUID) -> RunProgress:
