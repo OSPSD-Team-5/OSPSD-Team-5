@@ -37,6 +37,27 @@ Kristie reported only 0.3 GB free on C: when the storage errors occurred.
 Recover local disk space and restart Docker before retrying image verification;
 do not infer an application defect or a verified release from this result.
 
+### CI alternative for the limited local disk
+
+The `container-images` job in Checks builds disposable API/migration images on
+GitHub's Ubuntu runner after normal checks pass. It runs anonymous API smoke,
+checks migration dependencies/files, and verifies the migration image refuses
+execution without `--execute`. Runtime containers use `--network none` and no
+database/provider secrets; no image push, cloud deployment or migration occurs.
+It saves a scoped `kickoff-image-checks` artifact only after these checks pass.
+
+The smoke context shares the production Dockerfile renderer and source allowlist,
+using a fixed local CI base tag. Production preparation still requires a pinned
+Artifact Registry digest. CI image success is not a deployable release manifest.
+If Agent source is present in the same checkout, the job builds the explicit
+API/Agent targets and checks scripted Agent readiness and anonymous rejection.
+Otherwise the result explicitly says Agent verification is pending; an API-only
+checkout cannot establish #73's image or the integrated application is ready.
+
+This job is newly prepared and needs a push/CI run before claiming it passed.
+It avoids further local image growth; local Docker repair is not an application
+release prerequisite if equivalent image checks run successfully on the runner.
+
 ## Preparation commands
 
 After the migration source is integrated into the selected release checkout:

@@ -12,6 +12,20 @@ ROOT = Path(__file__).resolve().parents[1]
 IMAGE = r"[a-z0-9-]+-docker\.pkg\.dev/[a-z0-9-]+/[a-z0-9-]+/[a-z0-9/_-]+@sha256:[0-9a-f]{64}"
 
 
+def migration_dockerfile(api_image: str) -> str:
+    """Share packaging with CI; the one local tag is never a release reference."""
+    if not re.fullmatch(IMAGE, api_image) and api_image != "kickoff-api-ci:local":
+        raise ValueError("Unsupported migration base image")
+    return (
+        f"FROM {api_image}\nWORKDIR /service\n"
+        "COPY --chown=10001:10001 scripts/ scripts/\n"
+        "COPY --chown=10001:10001 migrations/ migrations/\n"
+        "USER 10001:10001\n"
+        'ENTRYPOINT ["python", "/service/scripts/run_kickoff_migrations.py"]\n'
+        "CMD []\n"
+    )
+
+
 def inspect(source: Path) -> tuple[dict[str, bytes], dict[str, str]]:
     source = source.resolve()
     directory = source / "migrations"
@@ -83,12 +97,7 @@ def prepare(source: Path, output: Path, api_image: str) -> dict[str, object]:
         target.parent.mkdir(exist_ok=True)
         target.write_bytes(data)
     (output / "Dockerfile").write_text(
-        f"FROM {api_image}\nWORKDIR /service\n"
-        "COPY --chown=10001:10001 scripts/ scripts/\n"
-        "COPY --chown=10001:10001 migrations/ migrations/\n"
-        "USER 10001:10001\n"
-        'ENTRYPOINT ["python", "/service/scripts/run_kickoff_migrations.py"]\n'
-        "CMD []\n",
+        migration_dockerfile(api_image),
         encoding="utf-8",
     )
     (output / "migration-context.json").write_text(
