@@ -54,6 +54,35 @@ export function getBrowserTimeZone(): string {
 }
 
 /**
+ * Returns the YYYY-MM-DD calendar day for a due date or RFC 3339 timestamp in the given time zone.
+ * Date-only YYYY-MM-DD values are returned unchanged so tasks never shift across days.
+ */
+export function calendarDayKey(isoOrDate: string, timeZone: string): string {
+  const trimmed = isoOrDate.trim();
+  if (DATE_ONLY_PATTERN.test(trimmed)) return trimmed;
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return trimmed.slice(0, 10);
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(parsed);
+  } catch {
+    return trimmed.slice(0, 10);
+  }
+}
+
+/** Normalizes a Dropbox folder path by trimming whitespace and removing trailing slashes. */
+export function normalizeSummaryFolder(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const withoutTrailing = trimmed.length > 1 ? trimmed.replace(/\/+$/, "") : trimmed;
+  return withoutTrailing.startsWith("/") ? withoutTrailing : `/${withoutTrailing}`;
+}
+
+/**
  * Splits an ISO-8601 timestamp into `{ date: "YYYY-MM-DD", time: "HH:MM" }` in UTC so date/time
  * pickers stay deterministic across environments.
  */
