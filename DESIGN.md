@@ -329,14 +329,25 @@ the first turn. Use the most recent ID from progress for a new turn. Repeating
 the latest `turn_id` returns its saved status. A stale predecessor returns
 `409`. Send the handout again with clarifications in this first flow.
 
-The snapshot contains `run_id`, `turn_id`, `status`, `draft` and `message`.
+The snapshot contains `run_id`, `turn_id`, `status`, `draft`, `message`,
+`plan_id` and `revision`.
 Status is `idle`, `working`, `awaiting_input`, `awaiting_approval`,
-`interrupted`, or `cancelled`. A draft contains `assignment_title`,
+`interrupted`, or `cancelled`. A scripted hosting draft contains `assignment_title`,
 `tasks[]` (title, optional owner and due date), and `events[]` (title and
 offset-aware start/end). `message` contains a clarification question when
 `status=awaiting_input`. A displayed draft at this stage is for review.
 Saving an executable plan revision and recording approval belong to Track 2’s
 workflow API.
+
+The saved-plan adapter maps generated content to Track 2's plan shape. It
+assigns stable task and event IDs within the draft, leaves absent due dates
+and destinations unset, and passes the run ID and turn ID to the plan writer.
+With a plan writer, the Agent saves the first draft and progress returns the
+saved `plan_id` and `revision`. The browser loads
+that plan from `GET /api/plans/{plan_id}` and approves the displayed revision
+and digest. The fake plan API exercises this path in tests. The live writer
+will use #72's final creation and retry contract. Until then, the hosting
+probe uses the inline scripted draft.
 
 The API stores the latest turn ID and result by run and verified owner using
 migration `040_kickoff_agent_progress`. The Agent holds no database credential.
