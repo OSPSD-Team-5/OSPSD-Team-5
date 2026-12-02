@@ -69,11 +69,35 @@ TurnResult = Annotated[
 ]
 
 
+class PlanReference(BaseModel):
+    plan_id: UUID
+    revision: int = Field(ge=1)
+
+
+class ReviewReady(BaseModel):
+    status: Literal["awaiting_approval"] = "awaiting_approval"
+    draft: Draft | None = None
+    plan: PlanReference | None = None
+
+    @model_validator(mode="after")
+    def one_review_source(self) -> Self:
+        if (self.draft is None) == (self.plan is None):
+            raise ValueError("A review result requires either a draft or a saved plan.")
+        return self
+
+
+StoredTurnResult = Annotated[
+    ReviewReady | ClarificationNeeded | TurnInterrupted, Field(discriminator="status")
+]
+
+
 class RunProgress(BaseModel):
     run_id: UUID
     turn_id: UUID | None = None
     status: RunStatus
     draft: Draft | None = None
+    plan_id: UUID | None = None
+    revision: int | None = Field(default=None, ge=1)
     message: str | None = None
 
 

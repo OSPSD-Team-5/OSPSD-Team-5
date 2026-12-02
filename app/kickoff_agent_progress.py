@@ -8,7 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import Connection, RowMapping, text
 
-from app.kickoff_agent_contracts import Claim, RunProgress, Turn, TurnResult
+from app.kickoff_agent_contracts import Claim, RunProgress, StoredTurnResult, Turn
 from app.kickoff_auth import Browser, Store, active_session
 from app.kickoff_run_access import Operation, agent_identity, run_owner
 from app.kickoff_sessions import Session, digest
@@ -28,12 +28,15 @@ def _progress(run_id: UUID, row: RowMapping | None, now: int) -> RunProgress:
     if status == "working" and row["lease_until"] <= now:
         status = "interrupted"
     result = json.loads(row["result_json"]) if row["result_json"] else {}
+    plan = result.get("plan") if status == "awaiting_approval" else None
     return RunProgress.model_validate(
         {
             "run_id": run_id,
             "turn_id": row["turn_id"],
             "status": status,
             "draft": result.get("draft") if status == "awaiting_approval" else None,
+            "plan_id": plan["plan_id"] if plan else None,
+            "revision": plan["revision"] if plan else None,
             "message": result.get("message") if status == "awaiting_input" else None,
         }
     )
@@ -133,7 +136,11 @@ def claim(run_id: UUID, turn: Turn, owner: ChatOwner, store: Store) -> Claim:
 
 @router.put("/turns/{turn_id}")
 def finish(
-    run_id: UUID, turn_id: UUID, result: TurnResult, owner: ChatOwner, store: Store
+    run_id: UUID,
+    turn_id: UUID,
+    result: StoredTurnResult,
+    owner: ChatOwner,
+    store: Store,
 ) -> RunProgress:
     now = int(time.time())
     with store.engine.begin() as db:
@@ -149,7 +156,7 @@ def finish(
                 "owner": owner,
                 "turn": str(turn_id),
                 "status": result.status,
-                "result": result.model_dump_json(),
+                "result": result.model_dump_json(exclude_none=True),
                 "now": now,
             },
         )
