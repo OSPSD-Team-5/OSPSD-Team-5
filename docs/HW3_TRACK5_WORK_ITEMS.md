@@ -89,8 +89,10 @@ passed. Application migrations and hosted release remain pending.
 ## T5-08: Define capacity and build a repeatable workload
 
 Planning prepared: [capacity and workload proposal](HW3_CAPACITY_WORKLOAD.md).
-Targets remain proposed; authenticated harness wiring and measured trials are
-pending real service contracts. This work item is not complete yet.
+Targets remain proposed. A bounded two-user authenticated Agent progress-read
+harness is implemented against merged #73, with offline transport tests. Hosted
+execution, full S1/S2 wiring and measured trials remain pending deployment and
+integrated application contracts. This work item is not complete yet.
 
 - Supports S1/S2/R; owner Kristie; depends on promised scope and stable API contracts.
 - Done: estimate task arrivals, calls/tokens, instance/pool concurrency and quota

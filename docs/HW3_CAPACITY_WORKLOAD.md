@@ -11,16 +11,16 @@ items and Dropbox documents. S2: authorized "what is left before this date?"
 using canonical Kickoff state plus bounded provider reads. Correctness and user
 isolation take precedence over throughput. Read-only S2 must not publish anything.
 
-The Agent Terraform foundation currently limits the service to one instance and
-one concurrent request, with a 90-second Cloud Run timeout. These are configured
-upper bounds, not evidence of application throughput. The M2 API deployment is
-not yet specified; do not assume its capacity matches the inherited M1 service.
-The candidate Firebase route adds a 60-second outer timeout; the proposed
-application deadline is 55 seconds, pending Juno's confirmation. This document
-does not change those settings or claim the route is deployed.
+The prepared Agent service definition limits the service to one instance and
+two concurrent requests, with a 55-second Cloud Run timeout. The merged #73
+application budget is 52 seconds. The prepared M2 API has one maximum instance
+and four concurrent requests. Firebase adds a 60-second outer timeout. These
+are configured bounds, not measured capacity; foundations are provisioned but
+no M2 service or Hosting backend integration is claimed deployed.
 
-The Postgres proposal is one API instance, four app connections per instance
-and two direct operator/migration connections. Agent state goes through the API,
+The initial Postgres planning envelope is one API instance, four app connections
+per instance and two direct operator/migration connections. Track 3 currently
+uses NullPool; HTTP concurrency four does not enforce a four-connection ceiling. Agent state goes through the API,
 so its proposed direct DB connection budget is zero. Jim/Niriti still need to
 confirm driver/pool behavior; actual Neon plan limits and account headroom must
 be recorded before any load is admitted.
@@ -66,7 +66,7 @@ seconds`. As an illustration, two Agent requests per run at this arrival rate
 and 20 seconds each give `L = 0.02 x 20 = 0.4` concurrent requests on average.
 20 seconds is an unmeasured example, not a prediction. Polling, tool/API requests,
 bursts and service-time variance add demand; an average below one does not prove
-the one-request Agent can meet deadlines. Measure before changing instance limits.
+the configured Agent can meet deadlines. Measure before changing instance limits.
 
 For DB clients: `API max instances x pool max + direct Agent connections +
 operator/migration headroom`. The proposed initial budget is `1 x 4 + 0 + 2 = 6`.
@@ -158,3 +158,64 @@ disabling another team's service or exposing an arbitrary fault endpoint.
 These details can be collected as implementation lands; this planning commit
 does not require new infrastructure setup or running traffic now. Team review
 must turn proposed targets/ceilings into an agreed test scope before execution.
+
+
+## Implemented bounded progress-read harness (December 1)
+
+`scripts/verify_kickoff_workload.py` uses the merged #73 route
+`GET /agent/runs/{run_id}`. It accepts two **existing** independently owned runs
+and prompts for each browser's `__session` value without echoing it. It never
+creates a run, publishes a plan, cancels work or calls a model/provider directly.
+GET requests may still refresh session state and consume per-user rate limits.
+
+Before execution, verify the deployed candidate SHA separately, authenticate two
+different accounts in separate browser profiles, and create one disposable run
+per account through the supported app flow. Different cookies alone do not
+prove different users. Do not submit real student handouts for this probe.
+If login/run creation is not yet available, stop at offline preparation.
+
+The probe first checks B cannot read A and A cannot read B (404), then anonymous
+reads are rejected (401). It then polls each owner's run sequentially. It requires
+private/no-store JSON and validates successful progress against the real shared
+RunProgress model and requested run ID. Any unexpected result or transport error
+stops new requests; no redirect or automatic retry is allowed. Partial reports
+remain marked interrupted if the operator stops execution.
+
+Defaults: two rounds per user, one active request, five seconds between rounds,
+eight requests maximum. Options enforce 1-24 rounds, 5-20 second spacing and a
+600-second submission deadline. A request already in flight may take its bounded
+ten-second transport timeout beyond that submission deadline. The maximum is
+52 requests, not permission to load test a deployment. Agree the time and ceiling
+with the operators before execution.
+
+Offline preparation (no credentials or network required):
+
+```powershell
+uv run --no-sync python -m scripts.verify_kickoff_workload --origin https://ospsd-team5.web.app --commit <full-reviewed-40-character-SHA>
+```
+
+After deployment, login and the two existing runs are ready:
+
+```powershell
+$workloadEvidence = 'docs/evidence/HW3_PROGRESS_READS_' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.json'
+uv run --no-sync python -m scripts.verify_kickoff_workload --origin https://ospsd-team5.web.app --commit <full-deployed-40-character-SHA> --run-a <user-A-run-UUID> --run-b <user-B-run-UUID> --execute --output $workloadEvidence
+$LASTEXITCODE
+```
+
+Replace angle-bracket placeholders; do not paste them literally. Supply only each
+cookie's value at the hidden prompt, not `__session=` or the entire Cookie header.
+Do not send these cookie values, screenshots or browser exports to chat or Git.
+The output parent directory must exist; an existing evidence file is never overwritten.
+
+Evidence contains check labels, HTTP statuses, elapsed times, aggregate median/max,
+limits, origin and caller-supplied candidate SHA. It excludes cookies, run IDs,
+response bodies and raw exceptions. A pass proves only the bounded authenticated
+progress-read checks: it is **not** S1/S2 correctness, publish/approval safety,
+real provider cleanup, browser OAuth, recovery, paid-model accounting or a measured
+capacity claim. Offline MockTransport tests do not establish hosted authentication.
+
+Remaining T5-08/T5-10: wire real saved-plan approval/publication and S2 contracts
+once integrated; add reviewed failure/recovery seams, provider readback/cleanup and
+model accounting; then measure the agreed canary and workload. Existing application
+unit tests cover selected auth/cancel/retry cases separately; this harness does not
+substitute their fakes for live evidence.
