@@ -11,6 +11,8 @@ checkout and select the `verify` environment in Step 2.
 
 Steps 1–6 cover manual Level 1 deployment. For automated deployment and recovery,
 see [Level 2](#level-2-automated-deployment-and-recovery).
+For live service identity, probes, logs, and incident triage, start with the
+[operator guide](OPERATOR.md).
 
 ## 1. Bootstrap once per project
 
@@ -156,27 +158,65 @@ until all environments are gone, then remove its object versions and the bucket.
 Check for remaining charges. Retire only the OAuth grant dedicated to this
 deployment and coordinate with anyone who shares it.
 
+### Independent provisioning record
+
+Kristie Lee independently followed the runbook at `244148d` and provisioned the
+disposable verify environment. The real Google workflow preserved
+non-shared event fields and confirmed repeated deletion returns 404. A repeat
+Terraform plan showed no changes. Teardown removed all seven verification
+resources and left demo intact. [PR #46 review](https://github.com/OSPSD-Team-5/OSPSD-Team-5/pull/46)
+
+Kristie's review reported no blocking issues and left full deployed conformance
+as follow-up. It did not list individual setup questions. The walkthrough
+results support these clarifications for the next operator.
+
+| Provisioning question | Runbook clarification |
+| --- | --- |
+| Which resources can the verifier deploy and destroy? | Use the disposable verify environment and inspect the destroy plan for demo or shared resources before applying it. |
+| Which inputs should the repeat plan use? | Use the same release manifest and state prefix used at deploy time. A clean plan exits 0. |
+| What does the live workflow establish? | It checks the deployed workflow, Google read-back, and cleanup. Run the [deployed conformance suite](DEPLOYED_CONFORMANCE_VERIFICATION.md) separately for broader HTTP coverage. |
+
 ## Level 2: automated deployment and recovery
 
-Owner: Kristie Lee. **Verify OIDC authentication, Actions deployment, failure
-detection, and recovery are verified**, including real Google smoke/cleanup and
-a no-change Terraform plan. The merged Level 4 revision `191b006` passed
+Owner: Kristie Lee. The workflow checks the running revision and Google
+Calendar behavior before marking a release verified. The
+[faulty-release exercise record](#faulty-release-exercise-record) links the
+working deployment, rejected release, and recovery. The merged Level 4 revision passed
 [Deploy run 43100667215](https://github.com/juno-junhyuk-lee/OSPSD-Team-5/actions/runs/43100667215),
 including ready revision/traffic, real Google smoke/cleanup, and verified-release
 publication. Full deployed conformance scope and reproduction are recorded
 [separately](DEPLOYED_CONFORMANCE_VERIFICATION.md).
-Keep execution evidence and review/handoff follow-ups in the PR.
 Use only the disposable `verify` environment for the failure/recovery exercise.
+
+### Faulty-release exercise record
+
+Kristie Lee ran the exercise in the disposable `verify` environment on
+November 7, 2026 (UTC). GitHub Actions records that deployment and revision
+checks passed before the controlled PUT failure stopped smoke verification.
+[PR #48](https://github.com/OSPSD-Team-5/OSPSD-Team-5/pull/48) records the
+Google Calendar cleanup and the post-recovery Terraform check.
+
+| Stage | Evidence and observed result |
+| --- | --- |
+| Known-good deployment | [Run 42343822885](https://github.com/OSPSD-Team-5/OSPSD-Team-5/actions/runs/42343822885) built and deployed `6a9533c`. Revision/traffic checks, real Google smoke and cleanup, and verified-release artifact publication passed. |
+| Fault detection | [Run 42344692496](https://github.com/OSPSD-Team-5/OSPSD-Team-5/actions/runs/42344692496) deployed `cc64594`. The verify-only PUT fault failed the real Google smoke step after deployment. Cleanup succeeded. Actions saved the sanitized smoke results and skipped verification and verified-release publication. |
+| Recovery | [Run 42345462863](https://github.com/OSPSD-Team-5/OSPSD-Team-5/actions/runs/42345462863) restored the known-good image, pinned secrets, and Terraform configuration from the first run without rebuilding. Revision/traffic checks and Google smoke and cleanup passed. PR #48 records 100% traffic on the ready revision and a repeat Terraform plan with no changes. |
+
+The run links are historical evidence. Recovery requires a currently retained
+artifact, image digest, and usable secret versions for the target environment.
 
 ### What runs
 
-Checks covers lint, formatting, typing, offline/conformance tests, and both
-Terraform roots. PR checks have no deployment credentials or live Google calls.
+Checks covers lint, formatting, typing, offline/conformance tests, and the
+service, CI, and observability Terraform roots. PR checks have no deployment
+credentials or live Google calls.
 Deploy reuses these checks, deploys one immutable image, and requires real-provider
 smoke and cleanup before publishing a verified release artifact.
 
-Pushes to `hw2/milestone-3-level-2` target `verify`; `hw2/milestone-3` and `main`
-target `demo`. Normal deployment requires `CALENDAR_DEPLOY_ENABLED=true`.
+Pushes to `hw2/milestone-3-level-2` target `verify`. Pushes to
+`hw2/milestone-3`, `hw3/milestone-1`, and `main` target `demo`.
+The current Deploy workflow does not authorize `hw3/milestone-2`.
+Normal deployment requires `CALENDAR_DEPLOY_ENABLED=true`.
 Manual rollback remains available when disabled. Deployment and rollback share
 an environment concurrency group and Terraform state locking.
 
@@ -209,7 +249,7 @@ API call rather than substituting repository names.
 export PROJECT_ID=ospsd-team5
 export STATE_BUCKET=ospsd-team5-terraform-state
 export CALENDAR_ENV=verify
-export REPOSITORY=juno-junhyuk-lee/OSPSD-Team-5
+export REPOSITORY=OSPSD-Team-5/OSPSD-Team-5
 export TF_VAR_project_id="$PROJECT_ID"
 export TF_VAR_state_bucket="$STATE_BUCKET"
 export TF_VAR_environment="$CALENDAR_ENV"
@@ -266,8 +306,9 @@ Keep OAuth and bearer **values** in Secret Manager. The variables above contain
 references only. Add `CALENDAR_DEPLOY_ENABLED=false` as a **repository Actions
 variable**, not an Environment variable: the job condition reads it before the
 environment is entered. Set it to `true` only when ready for normal deployments.
-Before enabling it, consider all three push branches; integration/main pushes
-target `demo`, so keep those pushes coordinated until demo setup is ready.
+Before enabling it, coordinate pushes to the trusted demo branches listed
+above. See the [HW3 hosted deployment guide](HW3_HOSTED_DEPLOYMENT.md) for the
+extra provider settings used by the three-vertical workflow.
 
 Manual `workflow_dispatch` requires `deploy.yml` on the **default branch**,
 even when running another branch. See [GitHub's requirements](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
@@ -344,7 +385,8 @@ export TF_VAR_project_id="$PROJECT_ID"
 export TF_VAR_environment=verify
 umask 077
 export RELEASE_VARS=$(mktemp)
-jq '{release}' "$VERIFIED_MANIFEST" > "$RELEASE_VARS"
+jq '{release} + (if has("integration") then {integration} else {} end)' \
+  "$VERIFIED_MANIFEST" > "$RELEASE_VARS"
 terraform -chdir=infra init -reconfigure \
   -backend-config="bucket=$STATE_BUCKET" -backend-config="prefix=calendar/verify"
 terraform -chdir=infra plan -var-file="$RELEASE_VARS" -detailed-exitcode

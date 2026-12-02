@@ -36,6 +36,17 @@ OPERATIONS = {
     "update_event": "patch",
     "get_calendar": "get_calendar",
     "create_scheduled_issue": "workflow",
+    "start": "login_start",
+    "callback": "login_callback",
+    "get_session": "session",
+    "logout": "logout",
+    "logout_all": "logout_all",
+    "request_deletion": "request_deletion",
+    "start_connection": "connection_start",
+    "connection_callback": "connection_callback",
+    "disconnect": "disconnect",
+    "start_run": "start_run",
+    "issue_run_token": "authorize_run",
     "health": "health",
     "ready": "ready",
 }
@@ -291,6 +302,7 @@ class RequestTelemetryMiddleware:
                                 "duration_ms": round(duration * 1000, 3),
                                 "severity": logging.getLevelName(level),
                                 "request_id": request_id,
+                                **kickoff_audit(scope),
                                 **span_identity(span),
                                 **cloud_log_correlation(span_identity(span)),
                             }
@@ -313,3 +325,15 @@ def cloud_log_correlation(identity: dict[str, str | None]) -> dict[str, str | bo
         "logging.googleapis.com/spanId": identity["span_id"],
         "logging.googleapis.com/trace_sampled": True,
     }
+
+
+def kickoff_audit(scope: Scope) -> dict[str, str]:
+    state = scope.get("state", {})
+    fields = {}
+    actor = state.get("kickoff_actor")
+    if isinstance(actor, str) and re.fullmatch(r"[a-f0-9-]{36}", actor):
+        fields["actor_id"] = actor
+    result = state.get("kickoff_result")
+    if result in {"connected", "cancelled", "error"}:
+        fields["authorization_result"] = result
+    return fields

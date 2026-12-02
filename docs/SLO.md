@@ -4,7 +4,7 @@ Owner: Ka Pui Cheung. Built on the [Level 3 metric reference](OBSERVABILITY_HAND
 
 ## Scope
 
-- Operations: the four shared-contract operations `create`, `get`, `replace`, `delete`. PATCH, calendar metadata, `health`, `ready` and `http_other` are excluded.
+- Operations: the four shared-contract operations `create`, `get`, `replace`, `delete`. The HW3 composed workflow, PATCH, calendar metadata, `health`, `ready`, and `http_other` are excluded.
 - Environment: `demo` by default (`slo_environment`). `verify` is disposable and never shares an objective with `demo`.
 - Releases are aggregated within the environment; a deploy does not reset the budget.
 
@@ -75,6 +75,10 @@ One policy per SLO, each with two burn-rate conditions (Google SRE multiwindow p
 
 ## Runbook
 
+Use the [Calendar operator guide](OPERATOR.md#service-specific-failure-modes)
+to match service symptoms to telemetry and recovery actions. It includes
+Cloud Run health and log checks for incidents that produce no app metrics.
+
 1. Open the dashboard from the alert. Check the traffic panel first: no traffic means no data, not health.
 2. Find the operation with errors and read its outcome and source. `provider` points at Google Calendar; `service` points at our code or configuration.
 3. Open the [outcome logs](https://console.cloud.google.com/logs/query?project=ospsd-team5) for that operation and follow a trace ID into Cloud Trace to see which Google call failed or was slow.
@@ -91,6 +95,9 @@ One policy per SLO, each with two burn-rate conditions (Google SRE multiwindow p
 - A wrong 2xx response is still "good" to these SLIs. Conformance tests and provider read-back remain the correctness checks.
 
 ## Error-budget policy
+
+This policy was adopted for the HW2 Calendar service. It applies to the four
+operations above. The HW3 composed workflow has separate verification.
 
 | Budget left (28 d) | Action |
 | --- | --- |

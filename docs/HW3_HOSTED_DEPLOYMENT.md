@@ -1,8 +1,9 @@
 # HW3 hosted workflow deployment
 
-Owner: Niriti, with Claude Code assistance. This change wires the Trello and
-Dropbox settings into Cloud Run and adds a hosted run/cleanup helper. It does not
-record a deployment or live run yet; evidence is added after the steps below.
+Niriti documented the Cloud Run wiring and the hosted run/cleanup helper,
+with Claude Code assistance. The [November 19 evidence](#hosted-evidence-2026-11-19)
+records the deployment, storage swap, and controlled failure. Use the
+[operator guide](OPERATOR.md) to inspect the serving revision or recover a release.
 
 ## What changed
 

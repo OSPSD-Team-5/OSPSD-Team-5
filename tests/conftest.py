@@ -10,6 +10,8 @@ from googleapiclient.errors import HttpError  # type: ignore[import-untyped]
 from app import google_create_events, google_delete_events, google_update_events
 from app.main import app
 
+pytest_plugins = ("tests.kickoff_fixtures",)
+
 
 @pytest.fixture
 def provider_events() -> dict[str, dict[str, object]]:

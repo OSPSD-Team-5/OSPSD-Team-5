@@ -2,6 +2,14 @@
 
 This is Team 5's repository for CS 3943 OSPSD.
 
+## Kickoff accounts and provider connections (HW3 Milestone 2)
+
+Kickoff uses Google sign-in and a separate consent step for each student's
+Calendar, Dropbox and Trello accounts. The API stores revocable sessions and
+encrypted grants in Postgres. Run the M2 API with `CALENDAR_MODE=kickoff`.
+See the [Track 3 integration guide](docs/KICKOFF_AUTH.md) for setup, browser
+routes, the Agent and Track 2 handoffs, account removal and verification.
+
 ## HW3 Milestone 1 integrations
 
 ### Calendar
@@ -104,13 +112,12 @@ to its recorded commit, while final deployed verification remains separate.
 
 See [DEPLOYMENT.md](docs/DEPLOYMENT.md) for manual deployment and the
 [Level 2 pipeline/recovery procedure](docs/DEPLOYMENT.md#level-2-automated-deployment-and-recovery).
-**Verify deployment, failure detection, and recovery are verified**, including
-real Google smoke and cleanup. The merged Level 4 revision `191b006` passed
-[automatic deployment](https://github.com/juno-junhyuk-lee/OSPSD-Team-5/actions/runs/43100667215),
-including Google smoke/cleanup and verified-release artifact publication.
-The [deployed shared-conformance record](docs/DEPLOYED_CONFORMANCE_VERIFICATION.md)
-documents the HTTPS suite, controlled-failure scope, and independent cleanup
-search. Release publication remains separate from pipeline artifact creation.
+For the serving version, health checks, logs, and rollback, start with the
+[Calendar operator guide](docs/OPERATOR.md).
+The [HW2 recovery exercise](docs/DEPLOYMENT.md#faulty-release-exercise-record)
+records the successful deployment, controlled smoke failure, and rollback. See
+the [hosted workflow guide](docs/HW3_HOSTED_DEPLOYMENT.md) for the separate HW3
+Trello, Calendar, and Dropbox deployment and verification.
 
 ### Installation
 
