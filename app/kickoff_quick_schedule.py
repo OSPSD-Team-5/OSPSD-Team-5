@@ -3,13 +3,14 @@
 ``POST /api/workflows/scheduled-issues`` creates one Trello card in a list the
 user chose, one event on their primary Google Calendar and one Markdown summary
 in their Dropbox folder. It keeps M1's order, compensation and error shape
-(``step`` and ``leftovers``). It never uses the shared M1 account.
+(``step`` and ``leftovers``). It never uses the shared M1 account. The session
+and CSRF token are checked before the body is validated.
 """
 
 from contextlib import ExitStack
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import field_validator
 
 from app.kickoff_auth import Store, active_session, check_csrf
@@ -31,6 +32,7 @@ from app.workflow import (
     ScheduledIssueWorkflow,
     WorkflowErrorResponse,
     WorkflowRoute,
+    _validate_before_dependencies,
 )
 
 
@@ -58,11 +60,21 @@ class QuickScheduleRequest(ScheduledIssueRequest):
 
 class QuickScheduleRoute(WorkflowRoute):
     request_model = QuickScheduleRequest
+    validate_first = False
+
+
+async def quick_schedule_request(
+    request: Request, _: Annotated[None, Depends(check_csrf)]
+) -> QuickScheduleRequest:
+    """Validate the body only after the session and CSRF checks pass."""
+    value = await _validate_before_dependencies(request, QuickScheduleRequest)
+    assert isinstance(value, QuickScheduleRequest)
+    return value
 
 
 router = APIRouter(route_class=QuickScheduleRoute)
 RESPONSES: dict[int | str, dict[str, object]] = {
-    **{status: {"model": WorkflowErrorResponse} for status in (400, 422, 502)},
+    **{status: {"model": WorkflowErrorResponse} for status in (400, 403, 422, 502)},
     **PLAN_ERRORS,
 }
 
@@ -70,11 +82,20 @@ RESPONSES: dict[int | str, dict[str, object]] = {
 @router.post(
     "/api/workflows/scheduled-issues",
     response_model=ScheduledIssue,
+    status_code=201,
     responses=RESPONSES,
-    dependencies=[Depends(check_csrf)],
+    # The body is read by a dependency, so document it here.
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/json": {"schema": QuickScheduleRequest.model_json_schema()}
+            },
+        }
+    },
 )
 def quick_schedule(
-    request: QuickScheduleRequest,
+    request: Annotated[QuickScheduleRequest, Depends(quick_schedule_request)],
     session: Annotated[Session, Depends(active_session)],
     store: Store,
 ) -> ScheduledIssue:

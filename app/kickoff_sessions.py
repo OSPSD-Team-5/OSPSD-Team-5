@@ -33,6 +33,7 @@ class LoginAttempt:
 class Session:
     user_id: str
     csrf_token: str
+    session_hash: str
 
 
 class SessionStore:
@@ -119,7 +120,7 @@ class SessionStore:
         with self.engine.connect() as db:
             row = db.execute(
                 text("""
-                SELECT user_id, csrf_token FROM kickoff_sessions
+                SELECT user_id, csrf_token, session_hash FROM kickoff_sessions
                 WHERE session_hash = :session AND expires_at > :now
             """),
                 {"session": digest(cookie), "now": int(time.time())},

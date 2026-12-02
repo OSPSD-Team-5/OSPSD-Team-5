@@ -34,12 +34,33 @@ def test_quick_schedule_uses_the_signed_in_users_accounts(
     user = sign_in(google, store, providers)
     assert user.client.post(PATH, json=body()).status_code == 403
     created = user.client.post(PATH, headers=user.write(), json=body())
-    assert created.status_code == 200, created.text
+    assert created.status_code == 201, created.text
     assert created.headers["cache-control"] == "private, no-store"
     result: dict[str, Any] = created.json()
     assert result["issue"] == {"id": "card-1", "title": "Write the design"}
     assert result["event"]["id"] == "event-1"
     assert providers.summaries[0][0] == "/Kickoff/Quick"
+
+
+def test_quick_schedule_checks_session_and_csrf_before_the_body(
+    google: GoogleStub, store: SessionStore, providers: Providers
+) -> None:
+    user = sign_in(google, store, providers)
+    for invalid in ({"title": ""}, "not json"):
+        kwargs: dict[str, Any] = (
+            {"json": invalid} if isinstance(invalid, dict) else {"content": invalid}
+        )
+        anonymous = type(user.client)(user.client.app, base_url="https://testserver")
+        assert anonymous.post(PATH, **kwargs).status_code == 401
+        assert user.client.post(PATH, **kwargs).status_code == 403
+    malformed = user.client.post(
+        PATH,
+        headers={**user.write(), "Content-Type": "application/json"},
+        content="{",
+    )
+    assert malformed.status_code == 400
+    assert malformed.json()["error"]["step"] == "validate"
+    assert providers.writes() == 0
 
 
 def test_quick_schedule_validates_and_checks_connections_first(
@@ -132,9 +153,21 @@ def test_track2_response_schemas() -> None:
         ("/api/plans/{plan_id}/approval", "post", "200", "PlanView"),
         ("/api/plans/{plan_id}/approval", "post", "409", "PlanErrorResponse"),
         ("/api/destinations/trello/lists", "get", "200", "TrelloLists"),
-        (PATH, "post", "200", "ScheduledIssue"),
+        (PATH, "post", "201", "ScheduledIssue"),
+        (PATH, "post", "403", "WorkflowErrorResponse"),
         (PATH, "post", "409", "PlanErrorResponse"),
-        ("/api/internal/runs/{run_id}/plans", "post", "201", "PlanView"),
+        (
+            "/api/internal/runs/{run_id}/turns/{turn_id}/plans",
+            "post",
+            "201",
+            "PlanView",
+        ),
+        (
+            "/api/internal/runs/{run_id}/turns/{turn_id}/plans",
+            "post",
+            "200",
+            "PlanView",
+        ),
         (
             "/api/internal/runs/{run_id}/plans/{plan_id}/publish",
             "post",
@@ -147,3 +180,12 @@ def test_track2_response_schemas() -> None:
             content["application/json"]["schema"]["$ref"]
             == f"#/components/schemas/{model}"
         )
+
+    body_schema = spec["paths"][PATH]["post"]["requestBody"]["content"]
+    assert set(body_schema["application/json"]["schema"]["required"]) == {
+        "title",
+        "start",
+        "end",
+        "trello_list_id",
+        "summary_folder",
+    }

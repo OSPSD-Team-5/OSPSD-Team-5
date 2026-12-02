@@ -1,6 +1,7 @@
 """Track 2: plans, approval and one owner-scoped execution per approved revision."""
 
 from typing import Any
+from uuid import uuid4
 
 from calendar_contract import CalendarError, ErrorCode
 from sqlalchemy import text
@@ -21,8 +22,16 @@ from tests.kickoff_plan_fixtures import (
 )
 
 
+def draft_plan(
+    agent: Agent, user: User, plan: dict[str, object], turn: str = ""
+) -> Any:
+    return agent.call(
+        user, "chat", "POST", f"/turns/{turn or uuid4()}/plans", {"plan": plan}
+    )
+
+
 def create(agent: Agent, user: User, **changes: object) -> dict[str, Any]:
-    response = agent.call(user, "chat", "POST", "/plans", {"plan": draft(**changes)})
+    response = draft_plan(agent, user, draft(**changes))
     assert response.status_code == 201, response.text
     assert response.headers["cache-control"] == "private, no-store"
     plan: dict[str, Any] = response.json()
@@ -54,9 +63,24 @@ def test_agent_drafts_browser_approves_and_publish_runs_once(
     plan = create(agent, user)
     assert plan["approved"] is False and plan["author"] == "agent"
     assert plan["destinations"] == [
-        {"provider": "trello", "id": LIST, "label": "Team / To do"},
-        {"provider": "calendar", "id": "primary", "label": "Primary calendar"},
-        {"provider": "dropbox", "id": "/Kickoff/HW4", "label": "/Kickoff/HW4"},
+        {
+            "provider": "trello",
+            "id": LIST,
+            "label": "Team / To do",
+            "account_id": f"{user.id}-trello",
+        },
+        {
+            "provider": "calendar",
+            "id": "primary",
+            "label": "Primary calendar",
+            "account_id": f"{user.id}-calendar",
+        },
+        {
+            "provider": "dropbox",
+            "id": "/Kickoff/HW4",
+            "label": "/Kickoff/HW4",
+            "account_id": f"{user.id}-dropbox",
+        },
     ]
     # Trello is called with the user's own grant and the Kickoff app key.
     assert f"access-{user.id}-trello" in providers.tokens[-1]
@@ -245,7 +269,12 @@ def test_unresolved_destination_blocks_approval(
     user = sign_in(google, store, providers, connected=())
     # Without a Trello connection the draft is saved, but the list is unresolved.
     plan = create(agent, user)
-    assert plan["destinations"][0] == {"provider": "trello", "id": LIST, "label": None}
+    assert plan["destinations"][0] == {
+        "provider": "trello",
+        "id": LIST,
+        "label": None,
+        "account_id": None,
+    }
     blocked = approve(user, plan)
     assert blocked.status_code == 409
     assert blocked.json()["error"]["code"] == "destination_required"
@@ -255,9 +284,7 @@ def test_unresolved_destination_blocks_approval(
     assert approve(user, missing).json()["error"]["step"] == "issue"
 
     connect(store, user.id, Provider.TRELLO)
-    observed = agent.call(
-        user, "chat", "POST", "/plans", {"plan": draft(trello_list_id=OBSERVED)}
-    )
+    observed = draft_plan(agent, user, draft(trello_list_id=OBSERVED))
     assert observed.status_code == 422
 
 
@@ -332,10 +359,185 @@ def test_trello_lists_offer_only_writable_lists(
     assert lists.headers["cache-control"] == "private, no-store"
     assert lists.json() == {"lists": [{"id": LIST, "label": "Team / To do"}]}
 
-    providers.boards_status = 401
-    assert user.client.get("/api/destinations/trello/lists").status_code == 409
+
+def trello_status(user: User) -> str:
     status = {
         item["provider"]: item["status"]
         for item in user.client.get("/api/auth/session").json()["connections"]
     }
-    assert status["trello"] == "reconnect_required"
+    return str(status["trello"])
+
+
+def test_ambiguous_trello_401_keeps_the_credential(
+    google: GoogleStub, store: SessionStore, providers: Providers, agent: Agent
+) -> None:
+    user = sign_in(google, store, providers)
+    providers.boards_status = 401
+    for body in ("unauthorized permission requested", "invalid key", ""):
+        providers.boards_body = body
+        response = user.client.get("/api/destinations/trello/lists")
+        assert response.status_code == 503
+        assert trello_status(user) == "connected"
+
+
+def test_invalid_trello_token_clears_the_credential(
+    google: GoogleStub, store: SessionStore, providers: Providers, agent: Agent
+) -> None:
+    user = sign_in(google, store, providers)
+    providers.boards_status = 401
+    providers.boards_body = "invalid token"
+    assert user.client.get("/api/destinations/trello/lists").status_code == 409
+    assert trello_status(user) == "reconnect_required"
+
+
+def test_approval_does_not_survive_logout(
+    google: GoogleStub, store: SessionStore, providers: Providers, agent: Agent
+) -> None:
+    user = sign_in(google, store, providers)
+    plan = create(agent, user)
+    assert approve(user, plan).status_code == 200
+    user.client.post("/api/auth/logout", headers=user.write())
+
+    again = sign_in(google, store, providers)
+    view = again.client.get(f"/api/plans/{plan['plan_id']}").json()
+    assert view["approved"] is False
+    assert again.client.get("/api/plans").json()["plans"][0]["approved"] is False
+    denied = publish(agent, again, plan)
+    assert denied.status_code == 409
+    assert denied.json()["error"]["code"] == "approval_required"
+    assert providers.writes() == 0
+
+    assert approve(again, view).json()["approved"] is True
+    assert publish(agent, again, view).json()["status"] == "succeeded"
+
+
+def test_only_runs_of_the_approving_session_publish(
+    google: GoogleStub, store: SessionStore, providers: Providers, agent: Agent
+) -> None:
+    a = sign_in(google, store, providers)
+    plan = create(agent, a)
+    # The same user in a second browser.
+    b = sign_in(google, store, providers)
+    assert b.id == a.id
+    assert approve(a, plan).status_code == 200
+    assert b.client.get(f"/api/plans/{plan['plan_id']}").json()["approved"] is False
+    assert publish(agent, b, plan).json()["error"]["code"] == "approval_required"
+    assert providers.writes() == 0
+    assert publish(agent, a, plan).json()["status"] == "succeeded"
+
+
+def test_draft_creation_is_safe_to_retry(
+    google: GoogleStub, store: SessionStore, providers: Providers, agent: Agent
+) -> None:
+    user = sign_in(google, store, providers)
+    turn = str(uuid4())
+    first = draft_plan(agent, user, draft(), turn)
+    assert first.status_code == 201
+    # A lost response is retried with the same turn: same plan, nothing new saved.
+    retry = draft_plan(agent, user, draft(assignment_title="Regenerated"), turn)
+    assert retry.status_code == 200
+    assert retry.json() == first.json()
+    other = draft_plan(agent, user, draft(), str(uuid4()))
+    assert other.status_code == 201
+    assert other.json()["plan_id"] != first.json()["plan_id"]
+    with store.engine.connect() as db:
+        assert db.scalar(text("SELECT COUNT(*) FROM kickoff_plans")) == 2
+
+    # The turn key is scoped to the run.
+    user.run = user.client.post("/api/runs", headers=user.write()).json()["run_id"]
+    fresh = draft_plan(agent, user, draft(), turn)
+    assert fresh.status_code == 201
+    assert fresh.json()["plan_id"] != first.json()["plan_id"]
+
+
+def test_agent_shaped_draft_without_due_date_or_folder(
+    google: GoogleStub, store: SessionStore, providers: Providers, agent: Agent
+) -> None:
+    user = sign_in(google, store, providers)
+    # The #73 adapter sends no list, no folder and may leave due dates unset.
+    response = draft_plan(
+        agent,
+        user,
+        {
+            "assignment_title": "HW4 Kickoff",
+            "tasks": [{"id": "t1", "title": "Read", "owner": "", "due_date": None}],
+            "events": [],
+        },
+    )
+    assert response.status_code == 201, response.text
+    plan = response.json()
+    assert plan["plan"]["summary_folder"] is None
+    assert plan["destinations"][-1]["id"] is None
+    blocked = approve(user, plan)
+    assert blocked.json()["error"]["code"] == "destination_required"
+
+    chosen = user.client.post(
+        f"/api/plans/{plan['plan_id']}/revisions",
+        headers=user.write(),
+        json={
+            "base_revision": 1,
+            "plan": {
+                **plan["plan"],
+                "trello_list_id": LIST,
+                "summary_folder": "/Kickoff/HW4",
+            },
+        },
+    ).json()
+    assert approve(user, chosen).status_code == 200
+    assert publish(agent, user, chosen).json()["status"] == "succeeded"
+    assert providers.cards == ["Read"]
+    assert "| Read | - | - | `card-1` |" in providers.summaries[0][2]
+
+
+def test_account_change_after_approval_blocks_publish(
+    google: GoogleStub, store: SessionStore, providers: Providers, agent: Agent
+) -> None:
+    user = sign_in(google, store, providers)
+    plan = create(agent, user)
+    assert approve(user, plan).status_code == 200
+    connect(store, user.id, Provider.DROPBOX, account="someone-else")
+
+    blocked = publish(agent, user, plan)
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "destination_unavailable"
+    assert blocked.json()["error"]["step"] == "summary"
+    assert providers.writes() == 0
+
+    # Saving the plan again binds the new account and needs fresh approval.
+    view = user.client.post(
+        f"/api/plans/{plan['plan_id']}/revisions",
+        headers=user.write(),
+        json={"base_revision": 1, "plan": plan["plan"]},
+    ).json()
+    assert view["digest"] != plan["digest"]
+    assert approve(user, view).status_code == 200
+    assert publish(agent, user, view).json()["status"] == "succeeded"
+
+
+def test_account_change_during_publish_stops_before_the_next_write(
+    google: GoogleStub, store: SessionStore, providers: Providers, agent: Agent
+) -> None:
+    user = sign_in(google, store, providers)
+    plan = create(agent, user)
+    assert approve(user, plan).status_code == 200
+    providers.on_card.side_effect = lambda: connect(
+        store, user.id, Provider.CALENDAR, account="someone-else"
+    )
+    record = publish(agent, user, plan).json()
+    assert record["status"] == "failed"
+    assert record["failure"]["code"] == "destination_unavailable"
+    assert record["failure"]["step"] == "event"
+    assert providers.events == [] and providers.summaries == []
+
+
+def test_missing_connection_account_blocks_approval(
+    google: GoogleStub, store: SessionStore, providers: Providers, agent: Agent
+) -> None:
+    connected = (Provider.TRELLO, Provider.DROPBOX)
+    user = sign_in(google, store, providers, connected=connected)
+    plan = create(agent, user)
+    assert plan["destinations"][1]["account_id"] is None
+    blocked = approve(user, plan)
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "reconnect_required"
+    assert blocked.json()["error"]["step"] == "event"

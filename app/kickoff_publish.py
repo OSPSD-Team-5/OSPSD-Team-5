@@ -1,9 +1,10 @@
 """Track 2: publish an approved plan with the user's own provider connections.
 
 Order: Trello cards, then Calendar events, then one Dropbox summary. Before the
-first write the API checks the approval, every required connection and the
-approved Trello list, then claims execution once. Before each write it rechecks
-the initiating session and loads the connection again. On the first failure
+first write the API checks the approval, every required connection, the
+approved accounts and the approved Trello list, then claims execution once. Only
+a run started by the approving session may claim. Before each write it rechecks
+the initiating session and that the connection is still the approved account. On the first failure
 publishing stops and the record lists what was created or may exist. Nothing is
 retried or undone automatically; an uncertain write must be reconciled first.
 """
@@ -31,6 +32,7 @@ from app.kickoff_plans import (
     PlanView,
     card_title,
     load_plan,
+    run_session,
 )
 from app.kickoff_providers import Provider, ProviderUnavailable, ReconnectRequired
 from app.kickoff_run_access import Operation, run_owner
@@ -95,9 +97,39 @@ def check_connections(
             raise connection_error(provider, error) from None
 
 
+def account_changed(provider: Provider) -> PlanError:
+    return PlanError(
+        409,
+        "destination_unavailable",
+        f"The connected {LABELS[provider]} account changed since approval. "
+        "Review the plan and approve it again.",
+        step=STEPS[provider],
+    )
+
+
+def approved_account(view: PlanView, provider: Provider) -> str | None:
+    return next(
+        (item.account_id for item in view.destinations if item.provider == provider),
+        None,
+    )
+
+
+def check_account(
+    store: SessionStore, owner: str, view: PlanView, provider: Provider
+) -> None:
+    """Raise unless the provider is still connected to the approved account."""
+    try:
+        access = get_connection(store, owner, provider)
+    except (ReconnectRequired, ProviderUnavailable) as error:
+        raise connection_error(provider, error) from None
+    if access.account_id != approved_account(view, provider):
+        raise account_changed(provider)
+
+
 def preflight(store: SessionStore, owner: str, view: PlanView) -> None:
-    """Check every connection and the approved list before the first write."""
-    check_connections(store, owner, required_providers(view))
+    """Check every connection, account and the approved list before the first write."""
+    for provider in required_providers(view):
+        check_account(store, owner, view, provider)
     list_id = view.plan.trello_list_id
     if view.plan.tasks and list_id:
         try:
@@ -143,7 +175,10 @@ def initial_items(view: PlanView) -> list[ExecutionItem]:
 def claim(
     store: SessionStore, owner: str, view: PlanView, run_id: UUID
 ) -> PlanExecution | None:
-    """Start at most one execution per plan, only for its approved current revision."""
+    """Start at most one execution per plan, only for its approved current revision.
+
+    The approval must come from the session that started this run.
+    """
     record = PlanExecution(
         plan_id=view.plan_id,
         revision=view.revision,
@@ -158,11 +193,13 @@ def claim(
             UPDATE kickoff_plans SET published_revision=:revision, updated_at=:now
             WHERE plan_id=:plan AND user_id=:owner AND current_revision=:revision
               AND published_revision IS NULL AND EXISTS (
-                SELECT 1 FROM kickoff_plan_revisions WHERE plan_id=:plan
-                  AND revision=:revision AND approved_at IS NOT NULL)
+                SELECT 1 FROM kickoff_plan_revisions v
+                JOIN kickoff_run_access a ON a.session_hash=v.approved_session
+                WHERE v.plan_id=:plan AND v.revision=:revision
+                  AND v.approved_at IS NOT NULL AND a.run_id=:run)
             RETURNING plan_id
         """),
-            {**keys, "now": now},
+            {**keys, "now": now, "run": str(run_id)},
         )
         if claimed is None:
             return None
@@ -204,7 +241,8 @@ def render_plan_summary(view: PlanView, items: list[ExecutionItem]) -> str:
         ]
         lines += [
             f"| {escape_markdown(task.title)} | {escape_markdown(task.owner) or '-'} "
-            f"| {task.due_date.isoformat()} | `{_code_span(created[f'task:{task.id}'])}` |"
+            f"| {task.due_date.isoformat() if task.due_date else '-'} "
+            f"| `{_code_span(created[f'task:{task.id}'])}` |"
             for task in view.plan.tasks
         ]
         lines.append("")
@@ -298,6 +336,8 @@ class Executor:
         self._guard("summary", Provider.DROPBOX)
         markdown = render_plan_summary(self.view, self.record.items)
         name = f"kickoff-plan-{self.view.plan_id}.md"
+        # Approval requires a chosen folder.
+        assert plan.summary_folder is not None
         try:
             with summary_store(self.store, self.owner, plan.summary_folder) as store:
                 try:
@@ -318,7 +358,7 @@ class Executor:
         self.record.summary = SummaryDocument(id=stored.id, markdown=markdown)
 
     def _guard(self, step: Step, provider: Provider) -> None:
-        """Stop before the next write if the initiating session has ended."""
+        """Stop before the next write if the session ended or the account changed."""
         with self.store.engine.connect() as db:
             live = db.scalar(
                 text("""
@@ -337,6 +377,12 @@ class Executor:
                     step=step,
                 )
             )
+        try:
+            check_account(self.store, self.owner, self.view, provider)
+        except PlanError as error:
+            raise _Stop(
+                ExecutionFailure(code=error.code, message=error.message, step=step)
+            ) from None
 
     def _stop_on_connection(self, provider: Provider, error: Exception) -> NoReturn:
         mapped = connection_error(provider, error)
@@ -402,7 +448,7 @@ def publish_plan(
     store: Store,
 ) -> PlanExecution:
     """Repeated requests return the recorded execution and never write twice."""
-    view = load_plan(store, owner, plan_id)
+    view = load_plan(store, owner, plan_id, run_session(store, run_id))
     if view.execution is not None:
         return view.execution
     if view.revision != request.revision or not view.approved:
@@ -415,7 +461,7 @@ def publish_plan(
     preflight(store, owner, view)
     record = claim(store, owner, view, run_id)
     if record is None:
-        current = load_plan(store, owner, plan_id)
+        current = load_plan(store, owner, plan_id, run_session(store, run_id))
         if current.execution is not None:
             return current.execution
         raise PlanError(

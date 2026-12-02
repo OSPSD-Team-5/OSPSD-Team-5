@@ -19,8 +19,8 @@ those routes over its authenticated backend connection.
 | Browser | `POST /api/plans/{plan_id}/revisions` | session + CSRF | `201 PlanView`. Body `{base_revision, plan}`. Creates a new revision that needs fresh approval |
 | Browser | `POST /api/plans/{plan_id}/approval` | session + CSRF | `PlanView`. Body `{revision, digest}` from the `PlanView` on screen |
 | Browser | `GET /api/destinations/trello/lists` | session | `TrelloLists`: `{id, label}` for open lists where the user can add cards |
-| Browser | `POST /api/workflows/scheduled-issues` | session + CSRF | Quick schedule. M1 body plus `trello_list_id` and `summary_folder`; M1 `ScheduledIssue` response |
-| Agent | `POST /api/internal/runs/{run_id}/plans` | `chat` run token | `201 PlanView`. Body `{plan}` |
+| Browser | `POST /api/workflows/scheduled-issues` | session + CSRF | Quick schedule. M1 body plus `trello_list_id` and `summary_folder`; `201` M1 `ScheduledIssue` response |
+| Agent | `POST /api/internal/runs/{run_id}/turns/{turn_id}/plans` | `chat` run token | `201 PlanView`. Body `{plan}`. Safe to retry: the same run and turn return the saved plan with `200` |
 | Agent | `POST /api/internal/runs/{run_id}/plans/{plan_id}/revisions` | `chat` run token | `201 PlanView`. Body `{base_revision, plan}` |
 | Agent | `GET /api/internal/runs/{run_id}/plans/{plan_id}` | `progress` run token | `PlanView` |
 | Agent | `POST /api/internal/runs/{run_id}/plans/{plan_id}/publish` | `publish` run token | `PlanExecution`. Body `{revision}` |
@@ -37,13 +37,16 @@ KICKOFF_AUTH.md. All responses carry `Cache-Control: private, no-store`.
   "tasks": [{"id": "t1", "title": "Write the design", "owner": "Niriti", "due_date": "2026-12-02"}],
   "events": [{"id": "e1", "title": "Team sync", "start": "2026-12-03T15:00:00Z", "end": "2026-12-03T16:00:00Z"}],
   "trello_list_id": "<24-hex Trello list ID, or null until chosen>",
-  "summary_folder": "/Kickoff/HW4"
+  "summary_folder": "</Kickoff/HW4, or null until chosen>"
 }
 ```
 
 - Each task becomes one Trello card. The issue-tracker contract only has a title,
   so the owner and due date go in the title: `[Due 12/2 - Niriti] Write the design`.
-  The plan and the Dropbox summary also keep them as separate fields.
+  `owner` and `due_date` are optional (`[Niriti] Write the design`, or just the
+  title). The plan and the Dropbox summary also keep them as separate fields.
+  This matches the #73 Agent adapter, which omits `trello_list_id` and
+  `summary_folder` and may leave `due_date` unset.
 - Each event is created on the user's primary Google Calendar. Times use the
   shared Calendar validation.
 - One Markdown summary, `kickoff-plan-{plan_id}.md`, is saved in `summary_folder`
@@ -53,25 +56,38 @@ KICKOFF_AUTH.md. All responses carry `Cache-Control: private, no-store`.
 When a revision is saved, the API resolves the Trello list with the user's own
 grant and stores its label (`Board / List`). It rejects a list the user can't
 write to with `422`. If Trello is not connected yet, it saves the revision with
-`label: null`. Approval is refused until every destination is resolved.
+`label: null`. Each destination also records `account_id`, the connected
+provider account, and it is part of the revision digest. A provider that is not
+connected is saved with `account_id: null`. Approval is refused until every
+destination has an ID, a label and an account. After connecting a provider, save
+the plan again to bind the account.
+
+Trello's list read clears the stored Trello credential only when Trello answers
+`401` with the body `invalid token` (`409 reconnect_required`). Any other `401`
+keeps the credential and returns `503`.
 
 ## Approval and publishing
 
-1. The Agent drafts with `POST …/plans` and revises with `…/revisions`.
-   The browser can also edit. Each edit names `base_revision`, so a stale edit
-   returns `409` instead of overwriting newer work.
+1. The Agent drafts with `POST …/turns/{turn_id}/plans` and revises with
+   `…/revisions`. If the Agent loses the create response, it retries with the same
+   turn ID and gets the same `plan_id`. The browser can also edit. Each edit names
+   `base_revision`, so a stale edit returns `409` instead of overwriting newer work.
 2. The browser shows the `PlanView` and approves it with
    `{revision, digest}`. A digest that no longer matches returns `409`.
-   A run token cannot approve.
+   A run token cannot approve. The approval is bound to that browser session.
+   `approved` in `PlanView` and `PlanList` means approved by the reader's own
+   session. After logout, or in another browser, the user approves again.
 3. After approval, the UI asks the Agent to publish in a new request. The Agent
    calls `…/publish` with the approved revision. The API:
    - returns the recorded `PlanExecution` if this plan was already claimed
      (a repeated request never writes twice);
-   - otherwise requires the current revision to be approved;
-   - checks every required connection and that the approved Trello list is still
-     writable, before any write;
+   - otherwise requires the current revision to be approved by the session that
+     started this run (the claim enforces this too);
+   - checks every required connection, that each is still the approved account,
+     and that the approved Trello list is still writable, before any write;
    - claims execution atomically, then creates cards, then events, then the summary.
-   Before each write it rechecks the initiating session and loads the connection again.
+   Before each write it rechecks the initiating session and that the connection is
+   still the approved account.
 4. Progress is saved after every write. `GET /api/plans/{plan_id}` returns
    `execution.status` (`running`, `succeeded` or `failed`), per-item status
    (`pending`, `created`, `failed`, `uncertain`) and, on failure, `failure` and
@@ -89,10 +105,10 @@ be published after the user fixes the problem.
 
 | Status | `code` | `step` | When |
 | --- | --- | --- | --- |
-| 409 | `approval_required` | `validate` | The revision is not current or not approved |
-| 409 | `destination_required` | `issue` | Approval attempted with an unresolved destination |
-| 409 | `reconnect_required` | `issue`, `event` or `summary` | A required grant is missing, expired or revoked |
-| 409 | `destination_unavailable` | `issue` | The approved Trello list is gone or no longer writable |
+| 409 | `approval_required` | `validate` | The revision is not current, or not approved by this run's session |
+| 409 | `destination_required` | `issue` or `summary` | Approval attempted with an unchosen or unresolved destination |
+| 409 | `reconnect_required` | `issue`, `event` or `summary` | A required grant is missing, expired or revoked (at approval: the destination has no connected account yet) |
+| 409 | `destination_unavailable` | `issue`, `event` or `summary` | The approved Trello list is gone or no longer writable, or the provider is now connected to a different account |
 | 503 | `provider_unavailable` | per provider | A transient connection failure; the grant is kept |
 
 For Calendar the response is exactly
@@ -100,22 +116,26 @@ For Calendar the response is exactly
 
 Failures after the claim are recorded in `execution.failure` with code
 `provider_error`, `provider_uncertain`, `reconnect_required`,
-`provider_unavailable` or `session_ended`.
+`provider_unavailable`, `destination_unavailable` or `session_ended`.
 
 ## Quick schedule
 
 `POST /api/workflows/scheduled-issues` is the M2 version of the M1 workflow.
 It uses the signed-in user's own connections, so it works in Kickoff mode.
 The body is M1's `{title, start, end}` plus `trello_list_id` (from
-`GET /api/destinations/trello/lists`) and `summary_folder`. It keeps M1's order,
-compensation and `step`/`leftovers` errors. Before writing, it returns the
-`409`/`503` errors above. M1's `/workflows/scheduled-issues` is unchanged and
+`GET /api/destinations/trello/lists`) and `summary_folder`. Like M1 it returns
+`201`. The session (`401`) and CSRF token (`403`) are checked before the body is
+validated (`400`/`422`). It keeps M1's order, compensation and
+`step`/`leftovers` errors. Before writing, it returns the `409`/`503` errors above. M1's `/workflows/scheduled-issues` is unchanged and
 remains disabled in Kickoff mode.
 
 ## Storage, deletion and limits
 
 Migration `006_kickoff_plans` adds `kickoff_plans`, `kickoff_plan_revisions` and
-`kickoff_plan_executions`. Rows belong to the account rather than a session, so
+`kickoff_plan_executions`. It is not part of the initial set (001–005 and 040)
+and must be applied before Track 2 is deployed. `kickoff_plans` is unique on
+`(user_id, origin_run_id, origin_turn_id)`; `kickoff_plan_revisions.approved_session`
+holds the approving session's hash. Rows belong to the account rather than a session, so
 drafts survive logout. The runtime role can insert and update them but cannot
 delete them. When the operator removes an account row after reconciling
 in-flight work, the plan rows are removed with it (`ON DELETE CASCADE`).
@@ -132,8 +152,10 @@ Known limits in this revision:
 ## Verification
 
 `uv run pytest -q tests/test_kickoff_plans.py tests/test_kickoff_quick_schedule.py`
-covers drafting, approval binding, edits that require re-approval, two users,
-reconnect before any write, a removed list, session end mid-publish, partial
-failure leftovers, duplicate publish, plans surviving logout, Trello list
-filtering, and per-user provider construction that ignores the shared `TRELLO_*`
-settings. Provider calls are simulated.
+covers drafting, retried drafting, approval binding, edits that require
+re-approval, two users, approval bound to one session (logout and a second
+browser), Agent-shaped drafts without due dates or folders, reconnect before any
+write, a changed account before and during publishing, a removed list, session
+end mid-publish, partial failure leftovers, duplicate publish, plans surviving
+logout, Trello list filtering and `401` handling, quick schedule auth order, and
+per-user provider construction that ignores the shared `TRELLO_*` settings. Provider calls are simulated.
