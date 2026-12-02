@@ -139,7 +139,9 @@ plans. It only reads.
 
 - **Trello tasks:** cards created by a published plan whose due date is on or
   before `cutoff_date`, including overdue ones, and that are still open in their
-  approved list. A card moved to another list or archived counts as done.
+  own approved list. Each card is checked only against its plan's list. A card
+  moved to another list or archived counts as done. Tasks without a due date are
+  left out.
   Owner and due date come from the approved plan, because the issue-tracker
   contract stores only a title.
 - **Calendar events:** events created by a published plan that start between
@@ -148,13 +150,22 @@ plans. It only reads.
   calendar are left out.
 - Each item has `id`, `provider`, `title`, `due_at` (a date for tasks, an
   RFC 3339 start for events), `owner`, `url` (Trello card link or null),
-  `plan_id` and `assignment_title`. Items are sorted by `due_at`.
+  `plan_id` and `assignment_title`. Items are sorted by time: an event by its
+  start instant in UTC, a task by the start of its due day in `timezone`.
 - `summary` is a short sentence such as "2 tasks and 1 event left before Dec 6."
-- If Trello or Calendar is disconnected or unavailable, it appears in
-  `missing_providers`, the summary asks the user to reconnect, and the other
-  provider's items are still returned.
+- `missing_providers`: Trello or Calendar needs reconnecting. The summary asks
+  the user to reconnect.
+- `unavailable_providers`: a read failed for now (an outage, a rate limit, or one
+  Trello list that cannot be read). The summary says to try again shortly, not
+  to reconnect.
+- `unconfirmed`: tasks due by the cutoff whose open status could not be checked,
+  in the same item shape. This covers a list that failed to read, and a card not
+  found in a list that returned a full page (100 open cards, the issue-tracker
+  contract's limit), where it may be open further down. Other lists' results
+  are still returned.
 
-`cutoff_date` must be within a year. An unknown `timezone` returns `422`.
+`cutoff_date` must be within a year of today in `timezone`. An unknown
+`timezone` returns `422`.
 
 ## Storage, deletion and limits
 
@@ -186,5 +197,7 @@ write, a changed account before and during publishing, a removed list, session
 end mid-publish, partial failure leftovers, duplicate publish, plans surviving
 logout, Trello list filtering and `401` handling, quick schedule auth order,
 per-user provider construction that ignores the shared `TRELLO_*` settings, and
-what's left (cutoff, closed cards, other users, a disconnected provider, the
+what's left (cutoff, closed cards, other users, reconnect versus outage, a card
+moved between two plans' lists, one failing list, a full page of cards, undated
+tasks, mixed time zone offsets, the cutoff limit in the user's time zone, the
 Agent route). Provider calls are simulated.

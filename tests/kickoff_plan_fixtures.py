@@ -34,6 +34,7 @@ from tests.test_kickoff_run_access import service_token
 
 LIST = "a" * 24
 OBSERVED = "b" * 24
+SECOND = "c" * 24
 SCOPES = {
     Provider.CALENDAR: "openid email https://www.googleapis.com/auth/calendar.events",
     Provider.DROPBOX: "account_info.read files.content.write",
@@ -110,6 +111,11 @@ class Providers:
     closed: set[str] = field(default_factory=set)
     calendar_events: dict[str, Event] = field(default_factory=dict)
     read_error: Exception | None = None
+    # card ID -> the list it is in now; per-list read errors; filler open cards.
+    card_lists: dict[str, str] = field(default_factory=dict)
+    list_errors: dict[str, Exception] = field(default_factory=dict)
+    filler_cards: int = 0
+    upcoming_error: Exception | None = None
 
     def issues(self, store: SessionStore, owner: str, list_id: str) -> object:
         # Like the real builder, load the user's grant first.
@@ -120,24 +126,36 @@ class Providers:
             def create_issue(self, title: str) -> Issue:
                 providers.on_card()
                 providers.cards.append(title)
-                return Issue(id=f"card-{len(providers.cards)}", title=title)
+                card = f"card-{len(providers.cards)}"
+                providers.card_lists[card] = list_id
+                return Issue(id=card, title=title)
 
             def delete_issue(self, issue_id: str) -> None:
                 providers.deleted.append(issue_id)
 
             def list_issues(self, *, limit: int) -> list[Issue]:
-                if providers.read_error is not None:
-                    raise providers.read_error
+                error = providers.list_errors.get(list_id, providers.read_error)
+                if error is not None:
+                    raise error
+                # Filler cards are newer, so they come first.
+                filler = [
+                    Issue(id=f"filler-{n}", title="Other work")
+                    for n in range(providers.filler_cards)
+                ]
                 return [
-                    Issue(id=f"card-{n}", title=title)
-                    for n, title in enumerate(providers.cards, 1)
-                    if f"card-{n}" not in providers.closed
+                    *filler,
+                    *(
+                        Issue(id=f"card-{n}", title=title)
+                        for n, title in enumerate(providers.cards, 1)
+                        if f"card-{n}" not in providers.closed
+                        and providers.card_lists.get(f"card-{n}") == list_id
+                    ),
                 ][:limit]
 
             def close(self) -> None:
                 pass
 
-        assert list_id == LIST
+        assert list_id in (LIST, SECOND)
         return Issues()
 
     def calendar(self, store: SessionStore, owner: str) -> object:
@@ -159,6 +177,8 @@ class Providers:
                 return created
 
             def list_upcoming(self, start: datetime, end: datetime) -> list[Event]:
+                if providers.upcoming_error is not None:
+                    raise providers.upcoming_error
                 return [
                     event
                     for event in providers.calendar_events.values()

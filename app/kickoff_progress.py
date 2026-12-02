@@ -2,10 +2,12 @@
 
 Read-only. The issue-tracker contract stores only a card title, so each task's
 owner and due date come from the approved plan revision that created it. Trello
-confirms which of those cards are still open in their approved list, and the
-user's Calendar supplies each Kickoff event's current time. A provider that is
-disconnected or unavailable is reported in ``missing_providers`` and the rest
-of the answer is still returned.
+confirms which of those cards are still open in their own approved list, and the
+user's Calendar supplies each Kickoff event's current time. A provider that needs
+reconnecting is in ``missing_providers``; one that failed for now is in
+``unavailable_providers``. Tasks whose status could not be read (a failed list,
+or a list longer than one page) are in ``unconfirmed``. The rest of the answer
+is still returned.
 """
 
 import json
@@ -51,7 +53,12 @@ class WhatsLeft(BaseModel):
     question: str
     summary: str
     items: list[RemainingItem]
+    # Tasks due by the cutoff whose open status could not be checked.
+    unconfirmed: list[RemainingItem]
+    # Needs reconnecting.
     missing_providers: list[ProgressProvider]
+    # Failed for now (outage, rate limit, an inaccessible list); try again later.
+    unavailable_providers: list[ProgressProvider]
 
 
 class _Published(BaseModel):
@@ -86,14 +93,29 @@ def published(store: SessionStore, owner: str) -> list[_Published]:
     return found
 
 
-def open_cards(store: SessionStore, owner: str, list_id: str) -> set[str]:
+class OpenCards(BaseModel):
+    ids: set[str]
+    # True = the list may hold more open cards than one read returns.
+    truncated: bool
+
+
+def open_cards(store: SessionStore, owner: str, list_id: str) -> OpenCards:
     provider = issue_provider(store, owner, list_id)
     try:
-        return {issue.id for issue in provider.list_issues(limit=MAX_LIST_LIMIT)}
+        issues = provider.list_issues(limit=MAX_LIST_LIMIT)
     except IssueServiceError:
         raise ProviderUnavailable from None
     finally:
         provider.close()
+    return OpenCards(
+        ids={issue.id for issue in issues}, truncated=len(issues) >= MAX_LIST_LIMIT
+    )
+
+
+def instant(item: RemainingItem, zone: ZoneInfo) -> datetime:
+    """Sort key: a task at the start of its due day, an event at its start."""
+    start = datetime.fromisoformat(item.due_at)
+    return (start if start.tzinfo else start.replace(tzinfo=zone)).astimezone(UTC)
 
 
 def whats_left(
@@ -109,8 +131,11 @@ def whats_left(
     end = datetime.combine(cutoff + timedelta(days=1), time(), zone)
     plans = published(store, owner)
     missing: list[ProgressProvider] = []
+    unavailable: list[ProgressProvider] = []
     items: list[RemainingItem] = []
+    unconfirmed: list[RemainingItem] = []
 
+    # Undated tasks have no place in a "before [date]" answer.
     cards = [
         (entry, task, item)
         for entry in plans
@@ -118,31 +143,44 @@ def whats_left(
         for item in entry.items
         if item.ref == f"task:{task.id}"
         and item.external_id
+        and entry.plan.trello_list_id
+        and task.due_date is not None
         and task.due_date <= cutoff
     ]
-    if cards:
+    # Each card is checked only against its own approved list; None = unread.
+    lists: dict[str, OpenCards | None] = {
+        str(entry.plan.trello_list_id): None for entry, _, _ in cards
+    }
+    for list_id in lists:
         try:
-            still_open: set[str] = set()
-            for list_id in {entry.plan.trello_list_id for entry, _, _ in cards}:
-                if list_id:
-                    still_open |= open_cards(store, owner, list_id)
-        except ReconnectRequired, ProviderUnavailable:
+            lists[list_id] = open_cards(store, owner, list_id)
+        except ReconnectRequired:
+            # The connection is gone, so no other list can be read either.
             missing.append("trello")
-        else:
-            items += [
-                RemainingItem(
-                    id=str(item.external_id),
-                    provider="trello",
-                    title=task.title,
-                    due_at=task.due_date.isoformat(),
-                    owner=task.owner or None,
-                    url=f"https://trello.com/c/{item.external_id}",
-                    plan_id=entry.plan_id,
-                    assignment_title=entry.plan.assignment_title,
-                )
-                for entry, task, item in cards
-                if item.external_id in still_open
-            ]
+            break
+        except ProviderUnavailable:
+            if "trello" not in unavailable:
+                unavailable.append("trello")
+    for entry, task, item in cards:
+        assert task.due_date is not None
+        found = lists[str(entry.plan.trello_list_id)]
+        remaining = RemainingItem(
+            id=str(item.external_id),
+            provider="trello",
+            title=task.title,
+            due_at=task.due_date.isoformat(),
+            owner=task.owner or None,
+            url=f"https://trello.com/c/{item.external_id}",
+            plan_id=entry.plan_id,
+            assignment_title=entry.plan.assignment_title,
+        )
+        if found is None:
+            unconfirmed.append(remaining)
+        elif item.external_id in found.ids:
+            items.append(remaining)
+        elif found.truncated:
+            # Not in the first page: it may be open further down, or closed.
+            unconfirmed.append(remaining)
 
     events = {
         str(item.external_id): entry
@@ -153,8 +191,10 @@ def whats_left(
     if events and end > now:
         try:
             upcoming = calendar_service(store, owner).list_upcoming(now, end)
-        except ReconnectRequired, ProviderUnavailable, CalendarError:
+        except ReconnectRequired:
             missing.append("calendar")
+        except ProviderUnavailable, CalendarError:
+            unavailable.append("calendar")
         else:
             items += [
                 RemainingItem(
@@ -171,21 +211,31 @@ def whats_left(
                 if event.id in events
             ]
 
-    items.sort(key=lambda item: (item.due_at, item.title))
+    for group in (items, unconfirmed):
+        group.sort(key=lambda item: (instant(item, zone), item.title))
     return WhatsLeft(
         cutoff_date=cutoff,
         question=question,
-        summary=summarize(items, missing, cutoff),
+        summary=summarize(items, len(unconfirmed), missing, unavailable, cutoff),
         items=items,
+        unconfirmed=unconfirmed,
         missing_providers=missing,
+        unavailable_providers=unavailable,
     )
 
 
 def summarize(
-    items: list[RemainingItem], missing: list[ProgressProvider], cutoff: date
+    items: list[RemainingItem],
+    unconfirmed: int,
+    missing: list[ProgressProvider],
+    unavailable: list[ProgressProvider],
+    cutoff: date,
 ) -> str:
     def count(n: int, word: str) -> str:
         return f"{n} {word}{'' if n == 1 else 's'}"
+
+    def names(providers: list[ProgressProvider]) -> str:
+        return " and ".join(labels[name] for name in providers)
 
     tasks = sum(item.provider == "trello" for item in items)
     events = len(items) - tasks
@@ -197,10 +247,16 @@ def summarize(
     )
     labels = {"trello": "Trello", "calendar": "Calendar"}
     if missing:
-        names = " and ".join(labels[name] for name in missing)
         text_ += (
-            f" Reconnect {names} to include {'it' if len(missing) == 1 else 'them'}."
+            f" Reconnect {names(missing)} to include "
+            f"{'it' if len(missing) == 1 else 'them'}."
         )
+    if unavailable:
+        text_ += (
+            f" {names(unavailable)} could not be read right now; try again shortly."
+        )
+    if unconfirmed:
+        text_ += f" {count(unconfirmed, 'task')} could not be checked in Trello."
     return text_
 
 
@@ -211,8 +267,10 @@ def parse_zone(name: str) -> ZoneInfo:
         raise HTTPException(422, "timezone must be an IANA time zone name.") from None
 
 
-def check_cutoff(cutoff: date) -> date:
-    if cutoff > date.today() + timedelta(days=MAX_DAYS):
+def check_cutoff(cutoff: date, zone: ZoneInfo, now: datetime | None = None) -> date:
+    """Within a year of today in the user's time zone."""
+    today = (now or datetime.now(UTC)).astimezone(zone).date()
+    if cutoff > today + timedelta(days=MAX_DAYS):
         raise HTTPException(422, "cutoff_date must be within a year.")
     return cutoff
 
@@ -230,12 +288,9 @@ def browser_whats_left(
     question: Question = "",
     timezone: Zone = "UTC",
 ) -> WhatsLeft:
+    zone = parse_zone(timezone)
     return whats_left(
-        store,
-        session.user_id,
-        check_cutoff(cutoff_date),
-        parse_zone(timezone),
-        question,
+        store, session.user_id, check_cutoff(cutoff_date, zone), zone, question
     )
 
 
@@ -249,6 +304,5 @@ def agent_whats_left(
     timezone: Zone = "UTC",
 ) -> WhatsLeft:
     """The same read for the Agent, scoped by a progress run token."""
-    return whats_left(
-        store, owner, check_cutoff(cutoff_date), parse_zone(timezone), question
-    )
+    zone = parse_zone(timezone)
+    return whats_left(store, owner, check_cutoff(cutoff_date, zone), zone, question)
