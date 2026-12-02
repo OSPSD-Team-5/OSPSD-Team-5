@@ -8,6 +8,7 @@ import type {
   DraftPlan,
   PlanListItem,
   PlanSnapshot,
+  ProgressChatResponse,
   ProviderId,
   PublishedItemResult,
   PublishOutcome,
@@ -382,6 +383,24 @@ function mapRemainingItem(item: ApiRemainingItem): WhatsLeftItem {
   };
 }
 
+function isProgressProvider(value: unknown): value is ApiRemainingItem["provider"] {
+  return value === "trello" || value === "calendar";
+}
+
+function isRemainingItem(value: unknown): value is ApiRemainingItem {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    isProgressProvider(value.provider) &&
+    typeof value.title === "string" &&
+    typeof value.due_at === "string" &&
+    (value.owner === null || typeof value.owner === "string") &&
+    (value.url === null || typeof value.url === "string") &&
+    typeof value.plan_id === "string" &&
+    typeof value.assignment_title === "string"
+  );
+}
+
 /**
  * Calls Quick schedule through the generated OpenAPI client: uses M2
  * `/api/workflows/scheduled-issues` when per-user destinations are supplied, or M1
@@ -688,4 +707,47 @@ export async function queryWhatsLeft(input: {
     if (err instanceof KickoffApiError) throw err;
     throw new KickoffApiError(mapApiError({ code: "network_error" }));
   }
+}
+
+export async function askAgentProgress(input: {
+  runId: string;
+  message: string;
+  timezone: string;
+}): Promise<ProgressChatResponse> {
+  const raw = await fetchAgentJson(`/agent/runs/${encodeURIComponent(input.runId)}/chat`, {
+    method: "POST",
+    headers: buildWriteHeaders(),
+    body: JSON.stringify({ message: input.message, timezone: input.timezone }),
+  });
+  if (isRecord(raw) && typeof raw.message === "string") {
+    if (raw.status === "awaiting_input") {
+      return { status: "awaiting_input", message: raw.message };
+    }
+    if (
+      raw.status === "answered" &&
+      typeof raw.cutoff_date === "string" &&
+      Array.isArray(raw.items) &&
+      raw.items.every(isRemainingItem) &&
+      Array.isArray(raw.unconfirmed) &&
+      raw.unconfirmed.every(isRemainingItem) &&
+      Array.isArray(raw.missing_providers) &&
+      raw.missing_providers.every(isProgressProvider) &&
+      Array.isArray(raw.unavailable_providers) &&
+      raw.unavailable_providers.every(isProgressProvider)
+    ) {
+      return {
+        status: "answered",
+        result: {
+          question: input.message,
+          cutoffDate: raw.cutoff_date,
+          summary: raw.message,
+          items: raw.items.map(mapRemainingItem),
+          unconfirmed: raw.unconfirmed.map(mapRemainingItem),
+          missingProviders: raw.missing_providers,
+          unavailableProviders: raw.unavailable_providers,
+        },
+      };
+    }
+  }
+  throw new KickoffApiError(mapApiError({ code: "unknown" }));
 }

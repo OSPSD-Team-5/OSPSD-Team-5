@@ -1013,6 +1013,88 @@ describe("New plan studio (Scenario 1)", () => {
 });
 
 describe("Upcoming screen (Scenario 2)", () => {
+  it("continues Agent progress chat after a clarification on the same run", async () => {
+    const runId = "88888888-8888-4888-8888-888888888888";
+    const messages: string[] = [];
+    let runs = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      const json = (data: unknown) =>
+        new Response(JSON.stringify(data), {
+          headers: { "Content-Type": "application/json" },
+        });
+      if (url.endsWith("/api/auth/session")) {
+        return json({ user: { id: "student" }, csrf_token: "chat-csrf", connections: [] });
+      }
+      if (url.includes("/api/progress/whats-left")) {
+        return json({
+          cutoff_date: "2026-12-01",
+          question: "",
+          summary: "Upcoming summary",
+          items: [],
+          unconfirmed: [],
+          missing_providers: [],
+          unavailable_providers: [],
+        });
+      }
+      if (url.endsWith("/api/runs")) {
+        runs += 1;
+        return json({ run_id: runId });
+      }
+      if (url.endsWith(`/agent/runs/${runId}/chat`)) {
+        const request: unknown = JSON.parse(typeof init?.body === "string" ? init.body : "{}");
+        if (
+          typeof request !== "object" ||
+          request === null ||
+          !("message" in request) ||
+          typeof request.message !== "string"
+        ) {
+          throw new Error("Expected a chat message");
+        }
+        messages.push(request.message);
+        if (messages.length === 1) {
+          return json({ status: "awaiting_input", message: "Which date should I check through?" });
+        }
+        const item = {
+          id: "card-1",
+          provider: "trello",
+          title: "Review the draft",
+          due_at: "2026-12-02",
+          owner: null,
+          url: null,
+          plan_id: "plan-1",
+          assignment_title: "Kickoff",
+        };
+        return json({
+          status: "answered",
+          message: "One item is confirmed. Trello could not confirm another item.",
+          cutoff_date: "2026-12-02",
+          items: [item],
+          unconfirmed: [{ ...item, id: "card-2", title: "Check permissions" }],
+          missing_providers: [],
+          unavailable_providers: ["trello"],
+        });
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    });
+
+    const user = userEvent.setup();
+    renderApp("/whats-left");
+    await screen.findByText("Upcoming summary");
+    await user.click(screen.getByRole("button", { name: /^ask agent$/i }));
+    const input = await screen.findByRole("textbox", { name: /ask the agent/i });
+    await user.type(input, "What’s left?");
+    await user.click(screen.getByRole("button", { name: /^send$/i }));
+    expect(await screen.findByText("Which date should I check through?")).toBeInTheDocument();
+    await user.type(input, "2026-12-02");
+    await user.click(screen.getByRole("button", { name: /^send$/i }));
+    expect(await screen.findByText("Review the draft")).toBeInTheDocument();
+    expect(screen.getByText("Unconfirmed in Trello")).toBeInTheDocument();
+    expect(screen.getByText("Check permissions")).toBeInTheDocument();
+    expect(messages).toEqual(["What’s left?", "2026-12-02"]);
+    expect(runs).toBe(1);
+  });
+
   it("renders deadline items grouped by day and shows a clear empty state for an earlier cutoff", async () => {
     const user = userEvent.setup();
     renderApp("/whats-left", { previewMode: true });

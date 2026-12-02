@@ -148,3 +148,7 @@ export interface WhatsLeftResponse {
   missingProviders: ("trello" | "calendar")[];
   unavailableProviders: ("trello" | "calendar")[];
 }
+
+export type ProgressChatResponse =
+  | { status: "awaiting_input"; message: string }
+  | { status: "answered"; result: WhatsLeftResponse };
