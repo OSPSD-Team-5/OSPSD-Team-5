@@ -18,6 +18,7 @@ from sqlalchemy import text
 
 from agent import main
 from agent.api import KickoffAPI, get_api
+from agent.gemini_model import GeminiDraftModel
 from agent.model import ScriptedModel
 from agent.plan_adapter import CreatePlan, get_plan_writer
 from app import kickoff_limits, kickoff_run_access
@@ -76,6 +77,68 @@ def test_ready_rejects_unusable_api_origins(
     monkeypatch.setenv("KICKOFF_API_BASE_URL", origin)
     assert agent_client.get("/health").status_code == 200
     assert agent_client.get("/ready").status_code == 503
+
+
+def test_gemini_draft_uses_existing_progress_store(
+    agent_client: TestClient, google: GoogleStub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("KICKOFF_MODEL_BACKEND", "gemini")
+    monkeypatch.delenv("KICKOFF_MODEL_NAME", raising=False)
+    monkeypatch.delenv("KICKOFF_MODEL_API_KEY", raising=False)
+    assert agent_client.get("/ready").status_code == 503
+    monkeypatch.setenv("KICKOFF_MODEL_API_KEY", "synthetic-key")
+    monkeypatch.setenv("KICKOFF_MODEL_NAME", "../test-model")
+    assert agent_client.get("/ready").status_code == 503
+    monkeypatch.setenv("KICKOFF_MODEL_NAME", "test-model")
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert request.url.path.endswith("/test-model:generateContent")
+        answer = {
+            "draft": {
+                "assignment_title": "Homework",
+                "tasks": [
+                    {"title": "Write the outline", "owner": None, "due_date": None}
+                ],
+                "events": [],
+            },
+            "question": None,
+        }
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {
+                        "finishReason": "STOP",
+                        "content": {
+                            "role": "model",
+                            "parts": [{"text": json.dumps(answer)}],
+                        },
+                    }
+                ],
+            },
+        )
+
+    transport = httpx.MockTransport(handle)
+    monkeypatch.setattr(
+        main,
+        "GeminiDraftModel",
+        lambda name, key: GeminiDraftModel(name, key, transport=transport),
+    )
+    assert agent_client.get("/ready").status_code == 204
+    _, headers, path = start(google)
+    response = agent_client.post(
+        path + "/turns",
+        json={
+            "turn_id": str(uuid4()),
+            "handout": "We need to write an outline for homework.",
+        },
+        headers=headers,
+    )
+    assert response.status_code == 200
+    result = response.json()
+    assert result["status"] == "awaiting_approval"
+    assert result["draft"]["tasks"][0]["title"] == "Write the outline"
+    assert agent_client.get(path, headers=headers).json() == result
 
 
 def test_draft_progress_is_durable_and_polling_does_not_mint_tokens(

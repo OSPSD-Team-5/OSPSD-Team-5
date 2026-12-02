@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import os
+import re
 from collections.abc import Awaitable, Callable
 from typing import Annotated
 from uuid import UUID
@@ -12,6 +13,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from agent.api import KickoffAPI, get_api, settings
+from agent.gemini_model import GeminiDraftModel
 from agent.model import Model, ScriptedModel
 from agent.plan_adapter import PlanWriter, get_plan_writer, to_plan
 from app.kickoff_agent_contracts import (
@@ -32,9 +34,16 @@ app = FastAPI(title="Kickoff Agent")
 
 
 def get_model() -> Model:
-    if os.getenv("KICKOFF_MODEL_BACKEND") != "scripted":
-        raise HTTPException(503, "Configure the Agent model backend.")
-    return ScriptedModel()
+    backend = os.getenv("KICKOFF_MODEL_BACKEND")
+    if backend == "scripted":
+        return ScriptedModel()
+    if backend == "gemini":
+        name = os.getenv("KICKOFF_MODEL_NAME", "").strip()
+        key = os.getenv("KICKOFF_MODEL_API_KEY", "").strip()
+        if re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", name) and key:
+            return GeminiDraftModel(name, key)
+        raise HTTPException(503, "Configure the Agent model name and API key.")
+    raise HTTPException(503, "Configure the Agent model backend.")
 
 
 API = Annotated[KickoffAPI, Depends(get_api)]

@@ -4,7 +4,15 @@ from datetime import UTC, date, datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from calendar_contract.timestamps import validate_timestamp
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 ShortText = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
@@ -29,11 +37,31 @@ class DraftTask(BaseModel):
     owner: ShortText | None = None
     due_date: date | None = None
 
+    @field_validator("due_date", mode="before")
+    @classmethod
+    def explicit_date(cls, value: object) -> object:
+        if value is None or type(value) is date:
+            return value
+        if isinstance(value, str):
+            parsed = date.fromisoformat(value)
+            if parsed.isoformat() == value:
+                return parsed
+        raise ValueError("Task due dates must use YYYY-MM-DD.")
+
 
 class DraftEvent(BaseModel):
     title: ShortText
     start: datetime
     end: datetime
+
+    @field_validator("start", "end", mode="before")
+    @classmethod
+    def explicit_timestamp(cls, value: object) -> object:
+        if isinstance(value, datetime):
+            return value
+        if isinstance(value, str):
+            return validate_timestamp(value)
+        raise ValueError("Event times must be offset-aware timestamps.")
 
     @model_validator(mode="after")
     def check_window(self) -> Self:

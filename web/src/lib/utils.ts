@@ -1,0 +1,115 @@
+import { createCn } from "cn/config";
+
+export const cn = createCn();
+
+/**
+ * Returns a normalized `https://` URL string, or `null` if the input is invalid or uses a
+ * disallowed scheme such as `javascript:` or `data:`.
+ */
+export function safeExternalUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol !== "https:") return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+/** Formats an ISO timestamp into a concise human-readable date and time. */
+export function formatDateTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(date);
+}
+
+/**
+ * Splits an ISO-8601 timestamp into `{ date: "YYYY-MM-DD", time: "HH:MM" }` in UTC so date/time
+ * pickers stay deterministic across environments.
+ */
+export function splitIsoUtc(iso: string): { date: string; time: string } {
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) {
+    return { date: "2026-12-01", time: "15:00" };
+  }
+  const yyyy = String(parsed.getUTCFullYear()).padStart(4, "0");
+  const mm = String(parsed.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(parsed.getUTCDate()).padStart(2, "0");
+  const hh = String(parsed.getUTCHours()).padStart(2, "0");
+  const min = String(parsed.getUTCMinutes()).padStart(2, "0");
+  return { date: `${yyyy}-${mm}-${dd}`, time: `${hh}:${min}` };
+}
+
+/** Combines `"YYYY-MM-DD"` and `"HH:MM"` into a UTC ISO-8601 string with `Z`. */
+export function combineIsoUtc(date: string, time: string): string {
+  const cleanDate = date.trim() || "2026-12-01";
+  const cleanTime = time.trim() || "15:00";
+  return `${cleanDate}T${cleanTime}:00Z`;
+}
+
+/** Formats an event's month/day stub (e.g., `{ month: "NOV", day: "29" }`). */
+export function dateStubUtc(iso: string): { month: string; day: string } {
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return { month: "TBD", day: "--" };
+  const month = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" })
+    .format(parsed)
+    .toUpperCase();
+  const day = String(parsed.getUTCDate());
+  return { month, day };
+}
+
+/** Computes a short duration label (e.g., `"45 min"` or `"1h 30m"`), or `null` if invalid. */
+export function formatDuration(startIso: string, endIso: string): string | null {
+  const startMs = Date.parse(startIso);
+  const endMs = Date.parse(endIso);
+  if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) return null;
+  const totalMinutes = Math.round((endMs - startMs) / 60_000);
+  if (totalMinutes < 60) return `${totalMinutes} min`;
+  const hours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  return mins === 0 ? `${hours} hr` : `${hours}h ${mins}m`;
+}
+
+/** Formats a `YYYY-MM-DD` date string into a friendly day heading (e.g., `"Mon, Nov 30"`). */
+export function formatDayHeading(isoOrDate: string): string {
+  const normalized = isoOrDate.includes("T") ? isoOrDate : `${isoOrDate}T12:00:00Z`;
+  const parsed = new Date(normalized);
+  if (Number.isNaN(parsed.getTime())) return isoOrDate;
+  return new Intl.DateTimeFormat("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  }).format(parsed);
+}
+
+/** Returns 1–2 uppercase initials for a person's name. */
+export function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  const first = parts[0]?.[0] ?? "";
+  const second = parts.length > 1 ? (parts.at(-1)?.[0] ?? "") : (parts[0]?.[1] ?? "");
+  return `${first}${second}`.toUpperCase();
+}
+
+const AVATAR_TONES = [
+  "bg-trello-surface text-trello",
+  "bg-calendar-surface text-calendar",
+  "bg-dropbox-surface text-dropbox",
+  "bg-warning-surface text-warning",
+  "bg-muted text-foreground",
+] as const;
+
+export function avatarToneClass(name: string): string {
+  let hash = 0;
+  for (let i = 0; i < name.length; i += 1) {
+    hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+  }
+  return AVATAR_TONES[hash % AVATAR_TONES.length] ?? AVATAR_TONES[0];
+}

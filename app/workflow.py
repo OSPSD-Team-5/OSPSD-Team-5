@@ -274,7 +274,9 @@ def not_configured(integration: str, step: Step) -> WorkflowError:
     )
 
 
-async def _validate_before_dependencies(request: Request) -> None:
+async def _validate_before_dependencies(
+    request: Request, model: type[ScheduledIssueRequest] = ScheduledIssueRequest
+) -> ScheduledIssueRequest:
     body = await request.body()
     # Match FastAPI's strict content-type check before it resolves dependencies.
     content_type = Message()
@@ -284,9 +286,7 @@ async def _validate_before_dependencies(request: Request) -> None:
         subtype == "json" or subtype.endswith("+json")
     )
     try:
-        value = ScheduledIssueRequest.model_validate(
-            await request.json() if is_json else body
-        )
+        value = model.model_validate(await request.json() if is_json else body)
     except (
         JSONDecodeError,
         UnicodeDecodeError,
@@ -303,17 +303,24 @@ async def _validate_before_dependencies(request: Request) -> None:
             status=400 if malformed else 422,
         ) from None
     ScheduledIssueWorkflow._validate(value)
+    return value
 
 
 class WorkflowRoute(APIRoute):
     """Report errors raised outside run() in the workflow error shape."""
+
+    # A subclass may accept a ScheduledIssueRequest with extra required fields.
+    request_model: type[ScheduledIssueRequest] = ScheduledIssueRequest
+    # False = the route validates the body itself, in a dependency after auth.
+    validate_first = True
 
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         handler = super().get_route_handler()
 
         async def route_handler(request: Request) -> Response:
             try:
-                await _validate_before_dependencies(request)
+                if self.validate_first:
+                    await _validate_before_dependencies(request, self.request_model)
                 return await handler(request)
             except RequestValidationError as error:
                 raise WorkflowError(

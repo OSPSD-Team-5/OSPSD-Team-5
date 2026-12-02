@@ -1,0 +1,148 @@
+import type { components } from "@/api/generated";
+
+export type ApiErrorCode =
+  | components["schemas"]["ErrorCode"]
+  | "reconnect_required"
+  | "unauthorized"
+  | "network_error"
+  | "unknown";
+
+export type WorkflowStep = components["schemas"]["WorkflowErrorDetails"]["step"];
+export type Leftover = components["schemas"]["Leftover"];
+
+export interface MappedUiError {
+  code: ApiErrorCode;
+  step?: WorkflowStep;
+  title: string;
+  guidance: string;
+  retryable: boolean;
+  leftovers: Leftover[];
+  reconnectProvider?: "calendar" | "trello" | "dropbox";
+}
+
+const STEP_LABELS: Record<WorkflowStep, string> = {
+  validate: "Input check",
+  issue: "Trello task",
+  event: "Google Calendar event",
+  summary: "Dropbox summary",
+};
+
+const STEP_TO_PROVIDER: Partial<Record<WorkflowStep, "trello" | "calendar" | "dropbox">> = {
+  issue: "trello",
+  event: "calendar",
+  summary: "dropbox",
+};
+
+const ERROR_COPY: Record<ApiErrorCode, { title: string; guidance: string }> = {
+  invalid_input: {
+    title: "Check the form fields",
+    guidance: "Use a non-empty title (1 to 256 characters) and an end time after the start time.",
+  },
+  not_found: {
+    title: "Record not found",
+    guidance:
+      "The referenced item no longer exists in the connected service. Refresh and try again.",
+  },
+  access_denied: {
+    title: "Provider permission denied",
+    guidance: "Reconnect the affected service in Connections to grant access, then try again.",
+  },
+  reconnect_required: {
+    title: "Connection needs attention",
+    guidance:
+      "Reconnect the affected service before publishing. Your edited draft is still saved here.",
+  },
+  provider_error: {
+    title: "External service failed",
+    guidance: "Review any items listed below before retrying so you do not create duplicates.",
+  },
+  provider_unavailable: {
+    title: "Service temporarily unavailable",
+    guidance: "Check that the provider is configured and connected, then retry once it recovers.",
+  },
+  unauthorized: {
+    title: "Session expired",
+    guidance: "Sign in again on the Connections page to continue.",
+  },
+  network_error: {
+    title: "Could not reach the Kickoff API",
+    guidance: "Confirm the API service is running and check your network connection, then retry.",
+  },
+  unknown: {
+    title: "Something went wrong",
+    guidance: "Retry the action. If it fails again, check Connections and service status.",
+  },
+};
+
+export function stepLabel(step: WorkflowStep): string {
+  return STEP_LABELS[step];
+}
+
+/**
+ * Translates a typed API or workflow error into safe, user-facing guidance. Never surfaces raw
+ * server or library error text.
+ */
+export function mapApiError(input: {
+  code?: string;
+  step?: WorkflowStep;
+  retryable?: boolean;
+  leftovers?: Leftover[];
+  httpStatus?: number;
+}): MappedUiError {
+  const code = normalizeErrorCode(input.code, input.httpStatus);
+  const copy = ERROR_COPY[code];
+  const leftovers = input.leftovers ?? [];
+  const stepText = input.step ? ` (${STEP_LABELS[input.step]})` : "";
+  const reconnectProvider =
+    code === "reconnect_required" || code === "access_denied"
+      ? input.step
+        ? STEP_TO_PROVIDER[input.step]
+        : undefined
+      : undefined;
+
+  let guidance = copy.guidance;
+  if (leftovers.length > 0) {
+    guidance =
+      "Do not resend automatically. Check the items listed below in each service and remove or keep them before starting a new request.";
+  } else if (input.retryable) {
+    guidance = `${copy.guidance} No changes were left behind, so retrying is safe.`;
+  }
+
+  return {
+    code,
+    step: input.step,
+    title: `${copy.title}${stepText}`,
+    guidance,
+    retryable: Boolean(input.retryable) && leftovers.length === 0,
+    leftovers,
+    reconnectProvider,
+  };
+}
+
+function isApiErrorCode(code: string): code is ApiErrorCode {
+  return (
+    code === "invalid_input" ||
+    code === "not_found" ||
+    code === "access_denied" ||
+    code === "provider_error" ||
+    code === "provider_unavailable" ||
+    code === "reconnect_required" ||
+    code === "unauthorized" ||
+    code === "network_error" ||
+    code === "unknown"
+  );
+}
+
+function normalizeErrorCode(
+  code: string | undefined,
+  httpStatus: number | undefined,
+): ApiErrorCode {
+  if (httpStatus === 401) return "unauthorized";
+  if (code && isApiErrorCode(code)) return code;
+  if (httpStatus === 400 || httpStatus === 422) return "invalid_input";
+  if (httpStatus === 403) return "access_denied";
+  if (httpStatus === 404) return "not_found";
+  if (httpStatus === 503) return "provider_unavailable";
+  if (httpStatus && httpStatus >= 500) return "provider_error";
+  return "unknown";
+}
