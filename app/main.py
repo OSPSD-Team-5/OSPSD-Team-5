@@ -1,3 +1,4 @@
+import os
 import re
 from typing import Annotated
 
@@ -80,7 +81,11 @@ def health() -> dict[str, str]:
 
 @app.get("/ready", include_in_schema=False)
 def ready() -> Response:
-    if hosted() and getattr(app.state, "demo_bearer", None) is None:
+    if (
+        os.getenv("CALENDAR_MODE") != "kickoff"
+        and hosted()
+        and getattr(app.state, "demo_bearer", None) is None
+    ):
         return Response(status_code=503)
     return Response(status_code=204)
 

@@ -46,7 +46,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                     )
             except Exception:
                 pass
-        if hosted():
+        if mode != "kickoff" and hosted():
             app.state.demo_bearer = validate_hosted_config()
         yield
     finally:

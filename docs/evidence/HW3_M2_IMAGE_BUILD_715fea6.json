@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "scope": "Remote image publication only; no deployment, migration or hosted acceptance",
+  "candidate_commit": "715fea6b9590a265a046668e9f217410f9b790fb",
+  "build_id": "fb88f2f1-432c-4dbe-bd40-b1d2b6a7b4e8",
+  "build_status": "SUCCESS",
+  "log_url": "https://console.cloud.google.com/cloud-build/builds/fb88f2f1-432c-4dbe-bd40-b1d2b6a7b4e8?project=443712114053",
+  "builder": "projects/ospsd-team5/serviceAccounts/team5-build-verify@ospsd-team5.iam.gserviceaccount.com",
+  "finished_utc": "2026-12-02T04:55:50.177026Z",
+  "images": [
+    {
+      "tag": "us-central1-docker.pkg.dev/ospsd-team5/team5-kickoff-api-verify/api:715fea6b9590a265a046668e9f217410f9b790fb",
+      "digest": "sha256:6d4341ecf60e907a47c867c2cf550d81aac3fa48b4f84e867bf856a45bc50d4d",
+      "immutable_image": "us-central1-docker.pkg.dev/ospsd-team5/team5-kickoff-api-verify/api@sha256:6d4341ecf60e907a47c867c2cf550d81aac3fa48b4f84e867bf856a45bc50d4d"
+    },
+    {
+      "tag": "us-central1-docker.pkg.dev/ospsd-team5/team5-kickoff-agent-verify/agent:715fea6b9590a265a046668e9f217410f9b790fb",
+      "digest": "sha256:5d8ff20d1ef5b19bce43cf095cdc6eb7f1a6c450d55ce42b6fa84a6a7e5a006a",
+      "immutable_image": "us-central1-docker.pkg.dev/ospsd-team5/team5-kickoff-agent-verify/agent@sha256:5d8ff20d1ef5b19bce43cf095cdc6eb7f1a6c450d55ce42b6fa84a6a7e5a006a"
+    },
+    {
+      "tag": "us-central1-docker.pkg.dev/ospsd-team5/team5-kickoff-api-verify/migration:715fea6b9590a265a046668e9f217410f9b790fb",
+      "digest": "sha256:94cbbca4402fbeb149d7bd66fa54955a02c844c535102be6e8079c66e2f02d27",
+      "immutable_image": "us-central1-docker.pkg.dev/ospsd-team5/team5-kickoff-api-verify/migration@sha256:94cbbca4402fbeb149d7bd66fa54955a02c844c535102be6e8079c66e2f02d27"
+    }
+  ],
+  "published_image_smoke": {
+    "build_id": "79321c0e-a51c-47fe-bdcd-19335917dc11",
+    "result": "passed",
+    "finished_utc": "2026-12-02T05:07:05.593245Z",
+    "log_url": "https://console.cloud.google.com/cloud-build/builds/79321c0e-a51c-47fe-bdcd-19335917dc11?project=443712114053",
+    "config_sha256": "d7e06459174615972329db5e7c8d20ec9100643764f3578922428ad17dbe56fb",
+    "checks": [
+      "published-api-smoke-and-linux-ca",
+      "published-agent-smoke",
+      "published-migration-imports",
+      "published-migration-default-blocked"
+    ],
+    "scope": "Exact published digest images; Docker network none; no runtime secrets, DB/provider calls or migration execution"
+  }
+}

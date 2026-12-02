@@ -1,7 +1,7 @@
 # Kickoff Web Interface — Track 1 Design Notes
 
-**Owner:** Ka Pui Cheung (Track 1)  
-**Milestone:** HW3 Milestone 2 (Level 2 Interface + Level 3/4 UI handoffs)  
+**Owner:** Ka Pui Cheung (Track 1)<br>
+**Milestone:** HW3 Milestone 2 (Level 2 Interface + Level 3/4 UI handoffs)<br>
 **Related:** [PRODUCT_BRIEF.md](PRODUCT_BRIEF.md), [GETTING_STARTED.md](GETTING_STARTED.md), [DESIGN.md](../DESIGN.md)
 
 ## Purpose and Boundaries

@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "milestone": "hw3-milestone-2",
+  "status": "draft",
+  "commit": null,
+  "api": {"image": null, "config_sha256": null, "secrets": {}},
+  "agent": {"image": null, "config_sha256": null, "secrets": {}},
+  "web": {"artifact_sha256": null, "routing_sha256": null},
+  "migration": {"revision": null, "compatibility": "pending", "recovery_notes": null},
+  "model": {"backend": "scripted", "name": null, "prompt_sha256": null}
+}

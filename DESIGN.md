@@ -1,5 +1,9 @@
 # Team 5: composing Calendar, issue tracker, and storage
 
+M2 Track 5 proposal: [Kickoff infrastructure and operational readiness](docs/HW3_TRACK5_DESIGN.md),
+with [Track 5 work-item drafts](docs/HW3_TRACK5_WORK_ITEMS.md). These are pending
+team review; the M1 implementation and evidence below retain their original scope.
+
 | Item | Value |
 | --- | --- |
 | Status | **Reviewed by the team and Team 4; deployed and verified on `demo` (2026-11-19).** Endpoint in [PR #53](https://github.com/juno-junhyuk-lee/OSPSD-Team-5/pull/53), issue adapter in [PR #52](https://github.com/juno-junhyuk-lee/OSPSD-Team-5/pull/52) (merged), Calendar selection in [PR #54](https://github.com/juno-junhyuk-lee/OSPSD-Team-5/pull/54) and the `team5-calendar` package in [PR #57](https://github.com/juno-junhyuk-lee/OSPSD-Team-5/pull/57) (both merged), Team 3's and Team 1's storage packages with a storage selector in [PR #55](https://github.com/juno-junhyuk-lee/OSPSD-Team-5/pull/55), all merged into `hw3/milestone-1` (`dc57c61`, 2026-11-18). Deployed from `hw3/milestone-1` at `e44a105` (2026-11-19) after [PR #60](https://github.com/OSPSD-Team-5/OSPSD-Team-5/pull/60) (Cloud Run wiring) and [PR #61](https://github.com/OSPSD-Team-5/OSPSD-Team-5/pull/61) (repository move fix); hosted evidence in [HW3_HOSTED_DEPLOYMENT.md](docs/HW3_HOSTED_DEPLOYMENT.md#hosted-evidence-2026-11-19). Behavior below describes that commit. Per-vertical detail lives in [WORKFLOW.md](docs/WORKFLOW.md), [ISSUE_TRACKER_INTEGRATION.md](docs/ISSUE_TRACKER_INTEGRATION.md), [HW3_CALENDAR_HANDOFF.md](docs/HW3_CALENDAR_HANDOFF.md) and [HW3_STORAGE.md](docs/HW3_STORAGE.md) and [HW3_STORAGE_TEAM1_INTEGRATION.md](docs/HW3_STORAGE_TEAM1_INTEGRATION.md); this document holds the combined design and links to them instead of repeating them. |
