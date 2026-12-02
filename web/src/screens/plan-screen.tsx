@@ -524,11 +524,12 @@ export function PlanScreen() {
 
       const previousTurnId =
         clarification && agentProgress?.runId === runId ? agentProgress.turnId : null;
+      const turnId = createTurnUuid();
       let initial: AgentProgress;
       try {
         initial = await submitAgentTurn({
           runId,
-          turnId: createTurnUuid(),
+          turnId,
           previousTurnId,
           handout,
           members: memberOptions,
@@ -537,11 +538,14 @@ export function PlanScreen() {
       } catch (turnErr) {
         if (!isCurrentView(epoch)) return;
         if (!isAmbiguousPublishError(turnErr)) throw turnErr;
+        let recovered: AgentProgress;
         try {
-          initial = await pollAgentRun(runId);
+          recovered = await pollAgentRun(runId);
         } catch {
           throw turnErr;
         }
+        if (recovered.turnId !== turnId) throw turnErr;
+        initial = recovered;
       }
       if (!isCurrentView(epoch)) return;
       setAgentProgress(initial);

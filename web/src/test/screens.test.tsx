@@ -884,6 +884,132 @@ describe("New plan studio (Scenario 1)", () => {
     expect(screen.queryByText("Your team plan is live")).not.toBeInTheDocument();
     expect(screen.queryByText(/card-stale/)).not.toBeInTheDocument();
   });
+
+  it("ignores previous turn progress when ambiguous draft recovery returns a different turn_id", async () => {
+    const runId = "88888888-8888-4888-8888-888888888888";
+    const firstTurnId = "11111111-1111-4111-8111-111111111111";
+    let turnCalls = 0;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      const method = (
+        input instanceof Request ? input.method : (init?.method ?? "GET")
+      ).toUpperCase();
+
+      if (url.includes("/api/auth/session")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              user: { id: "acct-live-1" },
+              csrf_token: "csrf-turn-check",
+              connections: [
+                {
+                  provider: "calendar",
+                  status: "connected",
+                  account_label: "a@nyu.edu",
+                  target_label: "Primary",
+                },
+                {
+                  provider: "trello",
+                  status: "connected",
+                  account_label: "@team5",
+                  target_label: "Kickoff / To Do",
+                },
+                {
+                  provider: "dropbox",
+                  status: "connected",
+                  account_label: "a@nyu.edu",
+                  target_label: "/Apps/Kickoff",
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+
+      if (url.endsWith("/api/plans") && method === "GET") {
+        return Promise.resolve(
+          new Response(JSON.stringify({ plans: [] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+
+      if (url.endsWith("/api/trello/lists") && method === "GET") {
+        return Promise.resolve(
+          new Response(JSON.stringify({ lists: [] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+
+      if (url.endsWith("/api/runs") && method === "POST") {
+        return Promise.resolve(
+          new Response(JSON.stringify({ run_id: runId }), {
+            status: 201,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+
+      if (url.includes(`/agent/runs/${runId}/turns`) && method === "POST") {
+        turnCalls += 1;
+        if (turnCalls === 1) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                run_id: runId,
+                turn_id: firstTurnId,
+                status: "awaiting_input",
+                message: "Which day is the demo?",
+              }),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            ),
+          );
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify({ detail: "Upstream timeout" }), {
+            status: 504,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+
+      if (url.endsWith(`/agent/runs/${runId}`) && method === "GET") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              run_id: runId,
+              turn_id: firstTurnId,
+              status: "awaiting_approval",
+              plan_id: "99999999-9999-4999-8999-999999999999",
+              revision: 1,
+              message: "Stale previous turn result",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+
+      throw new Error(`Unexpected fetch in turn_id recovery test: ${method} ${url}`);
+    });
+
+    const user = userEvent.setup();
+    renderApp("/", { previewMode: false });
+
+    await user.click(await screen.findByRole("button", { name: /try an example/i }));
+    await user.click(screen.getByRole("button", { name: /draft team plan/i }));
+
+    expect(await screen.findByText("Which day is the demo?")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Clarification answer"), "Friday Dec 4");
+    await user.click(screen.getByRole("button", { name: /^send$/i }));
+
+    expect(await screen.findByText(/external service failed/i)).toBeInTheDocument();
+    expect(screen.queryByText(/stale previous turn result/i)).not.toBeInTheDocument();
+  });
 });
 
 describe("Upcoming screen (Scenario 2)", () => {
