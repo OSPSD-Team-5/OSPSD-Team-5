@@ -206,6 +206,15 @@ def test_provider_error_and_incomplete_result_are_safe(
                 {"finishReason": "SAFETY", "finishMessage": "private provider text"}
             ]
         },
+        {
+            "candidates": [
+                {
+                    "finishReason": "RECITATION",
+                    "finishMessage": "private provider text",
+                    "content": {"role": "model"},
+                }
+            ]
+        },
     ],
 )
 def test_provider_block_uses_a_local_message(body: object) -> None:

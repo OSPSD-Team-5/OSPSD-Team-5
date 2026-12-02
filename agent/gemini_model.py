@@ -78,7 +78,7 @@ class _Part(BaseModel):
 
 
 class _Content(BaseModel):
-    parts: list[_Part]
+    parts: list[_Part] = Field(default_factory=list)
 
 
 class _Candidate(BaseModel):
