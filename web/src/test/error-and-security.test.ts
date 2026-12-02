@@ -4,7 +4,13 @@ import { disconnectProvider, fetchSession, setCsrfToken } from "@/api/client";
 import { buildPreviewDraft } from "@/api/preview-data";
 import { mapApiError } from "@/lib/errors";
 import { computePlanRevision } from "@/lib/plan-revision";
-import { combineIsoUtc, formatDuration, safeExternalUrl, splitIsoUtc } from "@/lib/utils";
+import {
+  combineIsoUtc,
+  formatDateTime,
+  formatDuration,
+  safeExternalUrl,
+  splitIsoUtc,
+} from "@/lib/utils";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -32,6 +38,10 @@ describe("UTC date/time helpers", () => {
     expect(combineIsoUtc(parts.date, parts.time)).toBe("2026-11-29T20:45:00Z");
     expect(formatDuration("2026-11-29T20:00:00Z", "2026-11-29T20:45:00Z")).toBe("45 min");
     expect(formatDuration("2026-11-29T20:45:00Z", "2026-11-29T20:00:00Z")).toBeNull();
+  });
+
+  it("keeps date-only YYYY-MM-DD strings pinned to the same calendar day", () => {
+    expect(formatDateTime("2026-12-01")).toBe("Dec 1");
   });
 });
 
@@ -64,6 +74,21 @@ describe("mapApiError", () => {
       httpStatus: 403,
     });
     expect(reconnect.reconnectProvider).toBe("calendar");
+  });
+
+  it("maps Track 2 approval, destination, uncertainty, and session-ended codes", () => {
+    expect(mapApiError({ code: "approval_required", httpStatus: 409 }).title).toContain(
+      "Approval needed",
+    );
+    expect(
+      mapApiError({ code: "destination_required", step: "summary", httpStatus: 409 }).title,
+    ).toContain("Dropbox summary");
+    expect(
+      mapApiError({ code: "destination_unavailable", step: "issue", httpStatus: 409 })
+        .reconnectProvider,
+    ).toBe("trello");
+    expect(mapApiError({ code: "provider_uncertain" }).code).toBe("provider_uncertain");
+    expect(mapApiError({ code: "session_ended" }).code).toBe("session_ended");
   });
 });
 

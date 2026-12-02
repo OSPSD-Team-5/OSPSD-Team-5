@@ -186,6 +186,8 @@ export function buildPreviewWhatsLeft(cutoffDate: string, question: string): Wha
     question,
     summary,
     items,
+    unconfirmed: [],
     missingProviders: [],
+    unavailableProviders: [],
   };
 }

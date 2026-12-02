@@ -1,8 +1,9 @@
+import { useQuery } from "@tanstack/react-query";
 import { Calendar, CheckCircle2, Copy, Zap } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
-import { KickoffApiError, runScheduledIssueWorkflow } from "@/api/client";
+import { fetchTrelloLists, KickoffApiError, runScheduledIssueWorkflow } from "@/api/client";
 import type { ScheduledIssueResponse } from "@/api/types";
 import { useAppContext } from "@/components/app-context";
 import { Alert } from "@/components/ui/alert";
@@ -18,9 +19,26 @@ export function WorkflowScreen() {
   const [date, setDate] = useState("2026-12-01");
   const [startTime, setStartTime] = useState("15:00");
   const [endTime, setEndTime] = useState("15:30");
+  const [trelloListId, setTrelloListId] = useState("");
+  const [summaryFolder, setSummaryFolder] = useState("/Apps/Kickoff");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<MappedUiError | null>(null);
   const [result, setResult] = useState<ScheduledIssueResponse | null>(null);
+
+  const trelloConnected =
+    !previewMode &&
+    session.authenticated &&
+    session.connections.some((c) => c.provider === "trello" && c.status === "connected");
+
+  const trelloListsQuery = useQuery({
+    queryKey: ["kickoff", "trello-lists"],
+    queryFn: fetchTrelloLists,
+    enabled: trelloConnected,
+    retry: false,
+  });
+
+  const effectiveTrelloListId = trelloListId || trelloListsQuery.data?.[0]?.id || "";
+  const useM2Route = Boolean(effectiveTrelloListId && summaryFolder.trim());
 
   const startIso = combineIsoUtc(date, startTime);
   const endIso = combineIsoUtc(date, endTime);
@@ -56,6 +74,12 @@ export function WorkflowScreen() {
             title: cleanTitle,
             start: startIso,
             end: endIso,
+            ...(useM2Route
+              ? {
+                  trello_list_id: effectiveTrelloListId,
+                  summary_folder: summaryFolder.trim(),
+                }
+              : {}),
           });
       setResult(created);
       toast.success(
@@ -97,7 +121,7 @@ export function WorkflowScreen() {
           <span className="text-muted-foreground text-xs">Direct 3-app workflow</span>
         </div>
         <span className="text-muted-foreground font-mono text-[11px]">
-          POST /workflows/scheduled-issues
+          {useM2Route ? "POST /api/workflows/scheduled-issues" : "POST /workflows/scheduled-issues"}
         </span>
       </div>
 
@@ -173,6 +197,44 @@ export function WorkflowScreen() {
                 />
               </div>
             </div>
+
+            {trelloConnected && (trelloListsQuery.data?.length ?? 0) > 0 ? (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="wf-trello-list" className="text-foreground text-xs font-medium">
+                    Trello list
+                  </label>
+                  <select
+                    id="wf-trello-list"
+                    value={effectiveTrelloListId}
+                    onChange={(event) => setTrelloListId(event.target.value)}
+                    className="border-border bg-surface text-foreground focus:border-primary/50 focus:ring-primary/15 h-9 rounded-lg border px-2.5 text-xs focus:ring-2 focus:outline-none"
+                  >
+                    {trelloListsQuery.data?.map((list) => (
+                      <option key={list.id} value={list.id}>
+                        {list.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    htmlFor="wf-summary-folder"
+                    className="text-foreground text-xs font-medium"
+                  >
+                    Dropbox folder
+                  </label>
+                  <input
+                    id="wf-summary-folder"
+                    type="text"
+                    value={summaryFolder}
+                    onChange={(event) => setSummaryFolder(event.target.value)}
+                    className="border-border bg-surface text-foreground focus:border-primary/50 focus:ring-primary/15 h-9 rounded-lg border px-2.5 font-mono text-xs focus:ring-2 focus:outline-none"
+                  />
+                </div>
+              </div>
+            ) : null}
 
             {invalidTimeRange ? (
               <p role="alert" className="text-destructive text-xs font-medium">
