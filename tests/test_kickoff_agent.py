@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -20,9 +20,8 @@ from agent import main
 from agent.api import KickoffAPI, get_api
 from agent.gemini_model import GeminiDraftModel
 from agent.model import ScriptedModel
-from agent.plan_adapter import CreatePlan, get_plan_writer
 from app import kickoff_limits, kickoff_run_access
-from app.kickoff_agent_contracts import PlanReference, Turn, TurnResult
+from app.kickoff_agent_contracts import Turn, TurnResult
 from app.kickoff_sessions import SessionStore
 from app.main import app
 from tests.kickoff_fixtures import ORIGIN, GoogleStub, browser
@@ -125,7 +124,7 @@ def test_gemini_draft_uses_existing_progress_store(
         lambda name, key: GeminiDraftModel(name, key, transport=transport),
     )
     assert agent_client.get("/ready").status_code == 204
-    _, headers, path = start(google)
+    user, headers, path = start(google)
     response = agent_client.post(
         path + "/turns",
         json={
@@ -137,7 +136,9 @@ def test_gemini_draft_uses_existing_progress_store(
     assert response.status_code == 200
     result = response.json()
     assert result["status"] == "awaiting_approval"
-    assert result["draft"]["tasks"][0]["title"] == "Write the outline"
+    assert result["draft"] is None
+    saved = user.get(f"/api/plans/{result['plan_id']}").json()
+    assert saved["plan"]["tasks"][0]["title"] == "Write the outline"
     assert agent_client.get(path, headers=headers).json() == result
 
 
@@ -148,7 +149,7 @@ def test_draft_progress_is_durable_and_polling_does_not_mint_tokens(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(kickoff_limits, "time", lambda: 1_800_000_000)
-    _, headers, path = start(google)
+    user, headers, path = start(google)
     assert agent_client.get("/health").status_code == 200
     assert agent_client.get("/ready").status_code == 204
     assert agent_client.get(path, headers=headers).json()["status"] == "idle"
@@ -158,10 +159,12 @@ def test_draft_progress_is_durable_and_polling_does_not_mint_tokens(
     assert draft.headers["cache-control"] == "private, no-store"
     result = draft.json()
     assert result["status"] == "awaiting_approval"
-    assert result["draft"]["tasks"] == [
-        {"title": "Read the rubric", "owner": None, "due_date": None}
+    assert result["draft"] is None
+    saved = user.get(f"/api/plans/{result['plan_id']}").json()
+    assert saved["plan"]["tasks"] == [
+        {"id": "t1", "title": "Read the rubric", "owner": "", "due_date": None}
     ]
-    assert result["draft"]["events"][0]["title"] == "Review"
+    assert saved["plan"]["events"][0]["title"] == "Review"
     assert "run_token" not in result
 
     with store.engine.connect() as db:
@@ -184,38 +187,40 @@ def test_draft_progress_is_durable_and_polling_does_not_mint_tokens(
     )
 
 
-def test_saved_plan_reference_is_the_only_draft_source(
+def test_draft_save_recovers_a_lost_response_without_creating_another_plan(
     agent_client: TestClient,
     google: GoogleStub,
     store: SessionStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _, headers, path = start(google)
-    run_id = UUID(path.rsplit("/", 1)[-1])
     turn_id = uuid4()
-    saved = PlanReference(plan_id=uuid4(), revision=1)
-    writes: list[tuple[UUID, UUID, CreatePlan]] = []
+    save_path = f"/api/internal/runs/{path.rsplit('/', 1)[-1]}/turns/{turn_id}/plans"
+    attempts: list[int] = []
+    original = httpx.ASGITransport.handle_async_request
 
-    class FakePlanAPI:
-        async def create(
-            self,
-            run_id: UUID,
-            turn_id: UUID,
-            request: CreatePlan,
-            *,
-            grant: dict[str, str],
-        ) -> PlanReference:
-            assert "X-Kickoff-Run-Token" in grant
-            writes.append((run_id, turn_id, request))
-            return saved
+    async def lose_first_save_response(
+        transport: httpx.ASGITransport, request: httpx.Request
+    ) -> httpx.Response:
+        response = await original(transport, request)
+        if request.url.path == save_path:
+            assert "X-Kickoff-Run-Token" in request.headers
+            assert "Cookie" not in request.headers
+            attempts.append(response.status_code)
+            if len(attempts) == 1:
+                await response.aclose()
+                raise httpx.ReadError("Lost response", request=request)
+        return response
 
-    monkeypatch.setitem(main.app.dependency_overrides, get_plan_writer, FakePlanAPI)
+    monkeypatch.setattr(
+        httpx.ASGITransport, "handle_async_request", lose_first_save_response
+    )
     body = {"turn_id": str(turn_id), "handout": HANDOUT}
     response = agent_client.post(path + "/turns", json=body, headers=headers)
     assert response.status_code == 200
     result = response.json()
     assert result["status"] == "awaiting_approval"
-    assert result["plan_id"] == str(saved.plan_id) and result["revision"] == 1
+    assert result["plan_id"] and result["revision"] == 1
     assert result["draft"] is None
 
     store.engine.dispose()
@@ -225,27 +230,13 @@ def test_saved_plan_reference_is_the_only_draft_source(
         agent_client.post(path + "/turns", json=body, headers=headers).json() == result
     )
 
-    [(saved_run, saved_turn, request)] = writes
-    assert (saved_run, saved_turn) == (run_id, turn_id)
-    assert request.model_dump(mode="json", exclude_none=True) == {
-        "plan": {
-            "assignment_title": "Kickoff fixture",
-            "tasks": [{"id": "t1", "title": "Read the rubric", "owner": ""}],
-            "events": [
-                {
-                    "id": "e1",
-                    "title": "Review",
-                    "start": "2030-01-04T15:00:00Z",
-                    "end": "2030-01-04T15:30:00Z",
-                }
-            ],
-        }
-    }
+    assert attempts == [201, 200]
     with store.engine.connect() as db:
+        assert db.scalar(text("SELECT count(*) FROM kickoff_plans")) == 1
         stored = db.scalar(text("SELECT result_json FROM kickoff_agent_progress"))
     assert json.loads(stored) == {
         "status": "awaiting_approval",
-        "plan": saved.model_dump(mode="json"),
+        "plan": {"plan_id": result["plan_id"], "revision": 1},
     }
 
 
@@ -274,7 +265,10 @@ def test_agent_denies_wrong_owner_missing_csrf_and_revoked_session(
 
 
 def test_cancelled_run_discards_an_in_flight_draft(
-    agent_client: TestClient, google: GoogleStub, monkeypatch: pytest.MonkeyPatch
+    agent_client: TestClient,
+    google: GoogleStub,
+    store: SessionStore,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     entered = Event()
     release = Event()
@@ -285,21 +279,7 @@ def test_cancelled_run_discards_an_in_flight_draft(
             await asyncio.to_thread(release.wait, 5)
             return await ScriptedModel().draft(turn)
 
-    class CancelledPlanAPI:
-        async def create(
-            self,
-            run_id: UUID,
-            turn_id: UUID,
-            request: CreatePlan,
-            *,
-            grant: dict[str, str],
-        ) -> PlanReference:
-            pytest.fail("Cancelled turns must not start a plan save.")
-
     monkeypatch.setitem(main.app.dependency_overrides, main.get_model, PausedModel)
-    monkeypatch.setitem(
-        main.app.dependency_overrides, get_plan_writer, CancelledPlanAPI
-    )
     _, headers, path = start(google)
     body = {"turn_id": str(uuid4()), "handout": HANDOUT}
     with ThreadPoolExecutor(1) as pool:
@@ -317,6 +297,8 @@ def test_cancelled_run_discards_an_in_flight_draft(
             release.set()
         assert running.result(timeout=5).json()["status"] == "cancelled"
     assert agent_client.get(path, headers=headers).json()["draft"] is None
+    with store.engine.connect() as db:
+        assert db.scalar(text("SELECT count(*) FROM kickoff_plans")) == 0
 
 
 def test_timeout_saves_interrupted_and_requires_a_new_turn(

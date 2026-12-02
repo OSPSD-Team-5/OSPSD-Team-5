@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from agent.api import KickoffAPI, get_api, settings
 from agent.gemini_model import GeminiDraftModel
 from agent.model import Model, ScriptedModel
-from agent.plan_adapter import PlanWriter, get_plan_writer, to_plan
+from agent.plan_adapter import to_plan
 from app.kickoff_agent_contracts import (
     DraftReady,
     ReviewReady,
@@ -48,7 +48,6 @@ def get_model() -> Model:
 
 API = Annotated[KickoffAPI, Depends(get_api)]
 DraftModel = Annotated[Model, Depends(get_model)]
-PlanAPI = Annotated[PlanWriter | None, Depends(get_plan_writer)]
 
 
 @app.middleware("http")
@@ -107,7 +106,6 @@ async def turn(
     request: Request,
     api: API,
     model: DraftModel,
-    writer: PlanAPI,
 ) -> RunProgress:
     claim, grant = await api.claim(request, run_id, body)
     if not claim.claimed:
@@ -127,19 +125,21 @@ async def turn(
     review: StoredTurnResult
     if not isinstance(result, DraftReady):
         review = result
-    elif writer is None:
-        review = ReviewReady(draft=result.draft)
     else:
         try:
             async with asyncio.timeout_at(deadline - SAVE_SECONDS):
                 current = await api.progress(request, run_id)
                 if current.status != "working" or current.turn_id != body.turn_id:
                     return current
-                reference = await writer.create(
-                    run_id, body.turn_id, to_plan(result.draft), grant=grant
+                reference = await api.create_plan(
+                    run_id, body.turn_id, to_plan(result.draft), grant
                 )
                 review = ReviewReady(plan=reference)
         except TimeoutError:
+            review = TurnInterrupted()
+        except HTTPException as error:
+            if error.status_code not in (422, 503):
+                raise
             review = TurnInterrupted()
     return await api.finish(run_id, body.turn_id, review, grant)
 
