@@ -293,10 +293,10 @@ export function WhatsLeftScreen() {
                       <CheckCircle2 className="size-4.5" />
                     </span>
                     <p className="text-foreground text-sm font-semibold">
-                      All clear before this date
+                      Nothing left from your Kickoff plans
                     </p>
                     <p className="text-muted-foreground max-w-sm text-xs">
-                      No open Trello cards or Google Calendar milestones are due on or before{" "}
+                      No open cards or milestones published with Kickoff are due on or before{" "}
                       <span className="font-mono">{query.data.cutoffDate}</span>.
                     </p>
                   </div>
