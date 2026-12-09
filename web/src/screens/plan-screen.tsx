@@ -22,7 +22,14 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { toast } from "sonner";
 
 import {
@@ -55,6 +62,7 @@ import { useAppContext } from "@/components/app-context";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/dialog";
 import {
   InlineDateInput,
   InlineSelect,
@@ -251,7 +259,7 @@ function sleepMs(ms: number): Promise<void> {
 
 export function PlanScreen() {
   const queryClient = useQueryClient();
-  const { previewMode, session } = useAppContext();
+  const { previewMode, setPreviewMode, session, sessionLoading } = useAppContext();
 
   const [handout, setHandout] = useState("");
   const [sourceFilename, setSourceFilename] = useState<string | null>(null);
@@ -274,6 +282,7 @@ export function PlanScreen() {
   );
   const [editingHandout, setEditingHandout] = useState(false);
   const [showMarkdownPreview, setShowMarkdownPreview] = useState(false);
+  const [confirmExampleOpen, setConfirmExampleOpen] = useState(false);
   const viewEpochRef = useRef(0);
   const activePlanIdRef = useRef<string | null>(null);
   const editVersionRef = useRef(0);
@@ -337,6 +346,10 @@ export function PlanScreen() {
   const calendarConn = session.connections.find((c) => c.provider === "calendar");
   const dropboxConn = session.connections.find((c) => c.provider === "dropbox");
   const missingConnections = session.connections.filter((c) => c.status !== "connected");
+  const signedOutLive = !previewMode && !sessionLoading && !session.authenticated;
+  const hasCustomComposerInput =
+    (handout.trim().length > 0 && handout !== SAMPLE_HANDOUT) ||
+    (membersInput.trim().length > 0 && membersInput !== SAMPLE_MEMBERS);
 
   const savedPlansQuery = useQuery({
     queryKey: ["kickoff", "plans"],
@@ -497,6 +510,10 @@ export function PlanScreen() {
   async function handleDraft(clarification?: string) {
     if (!handout.trim()) {
       toast.error("Paste an assignment handout or try an example first.");
+      return;
+    }
+    if (signedOutLive) {
+      setError(mapApiError({ code: "unauthorized", httpStatus: 401 }));
       return;
     }
     const epoch = viewEpochRef.current + 1;
@@ -979,6 +996,31 @@ export function PlanScreen() {
     setEditingHandout(false);
   }
 
+  function applySampleHandout() {
+    setHandout(SAMPLE_HANDOUT);
+    setSourceFilename("hw3-milestone-2.md");
+    setMembersInput(SAMPLE_MEMBERS);
+    setActiveRunId(null);
+    setAgentProgress(null);
+    setClarificationInput("");
+    setError(null);
+    setConfirmExampleOpen(false);
+  }
+
+  function handleTryExample() {
+    if (hasCustomComposerInput) {
+      setConfirmExampleOpen(true);
+      return;
+    }
+    applySampleHandout();
+  }
+
+  function handleClarificationSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (drafting || !clarificationInput.trim()) return;
+    void handleDraft(clarificationInput);
+  }
+
   // ---------------------------------------------------------------------------
   // STATE 1: COMPOSE DESK (No draft yet)
   // ---------------------------------------------------------------------------
@@ -998,15 +1040,7 @@ export function PlanScreen() {
               ) : null}
             </div>
             <div className="flex items-center gap-2">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setHandout(SAMPLE_HANDOUT);
-                  setSourceFilename("hw3-milestone-2.md");
-                  setMembersInput(SAMPLE_MEMBERS);
-                }}
-              >
+              <Button variant="ghost" size="sm" onClick={handleTryExample}>
                 Try an example
               </Button>
               <label className="text-muted-foreground hover:text-foreground hover:bg-surface-subtle inline-flex h-7.5 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors">
@@ -1084,7 +1118,7 @@ export function PlanScreen() {
                 <p className="text-muted-foreground text-xs leading-relaxed">
                   {agentProgress.message}
                 </p>
-                <div className="flex gap-2">
+                <form onSubmit={handleClarificationSubmit} className="flex gap-2">
                   <input
                     aria-label="Clarification answer"
                     type="text"
@@ -1093,41 +1127,63 @@ export function PlanScreen() {
                     placeholder="Reply with the missing date or detail..."
                     className="border-border bg-surface text-foreground focus:border-primary/50 h-8 flex-1 rounded-md border px-2.5 text-xs focus:outline-none"
                   />
-                  <Button
-                    size="sm"
-                    disabled={drafting || !clarificationInput.trim()}
-                    onClick={() => void handleDraft(clarificationInput)}
-                  >
+                  <Button type="submit" size="sm" disabled={drafting || !clarificationInput.trim()}>
                     <Send />
                     Send
                   </Button>
-                </div>
+                </form>
               </div>
             ) : null}
 
             {error ? (
-              <Alert tone="destructive" title={error.title} description={error.guidance} />
+              <Alert
+                tone="destructive"
+                title={error.title}
+                description={error.guidance}
+                action={
+                  error.code === "unauthorized" ? (
+                    <Link
+                      to="/connections"
+                      className="text-foreground hover:text-primary text-xs font-medium underline underline-offset-2"
+                    >
+                      Sign in
+                    </Link>
+                  ) : undefined
+                }
+              />
             ) : null}
 
-            <div className="border-border/80 flex items-center justify-between gap-3 border-t pt-4">
-              <p className="text-muted-foreground text-xs">
-                Drafts stay private until you approve.
+            <div className="border-border/80 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+              <p className="text-muted-foreground min-w-0 flex-1 text-xs">
+                {signedOutLive
+                  ? "Sign in with Google to draft, or turn on Demo workspace."
+                  : "Drafts stay private until you approve."}
               </p>
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center gap-2">
                 {drafting && activeRunId && !previewMode ? (
                   <Button variant="ghost" size="sm" onClick={() => void handleCancelDraft()}>
                     <X />
                     Cancel
                   </Button>
                 ) : null}
-                <Button
-                  onClick={() => void handleDraft()}
-                  disabled={drafting || !handout.trim()}
-                  size="md"
-                >
-                  <Sparkles />
-                  {drafting ? "Drafting..." : "Draft team plan"}
-                </Button>
+                {signedOutLive ? (
+                  <Link
+                    to="/connections"
+                    className="bg-primary text-primary-foreground hover:bg-primary-hover focus-visible:ring-primary/35 inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg px-3.5 text-[13px] font-medium whitespace-nowrap transition-[background-color,transform] duration-150 focus-visible:ring-2 focus-visible:outline-none motion-safe:active:scale-[0.96]"
+                  >
+                    <Sparkles className="size-3.5" />
+                    Sign in to draft
+                  </Link>
+                ) : (
+                  <Button
+                    onClick={() => void handleDraft()}
+                    disabled={drafting || !handout.trim()}
+                    size="md"
+                  >
+                    <Sparkles />
+                    {drafting ? "Drafting..." : "Draft team plan"}
+                  </Button>
+                )}
               </div>
             </div>
           </div>
@@ -1236,7 +1292,33 @@ export function PlanScreen() {
               </div>
             ) : null}
 
-            {missingConnections.length > 0 ? (
+            {signedOutLive ? (
+              <div className="bg-primary-surface/55 border-primary/25 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3">
+                <div className="text-xs">
+                  <p className="text-foreground font-semibold">Sign in to draft a team plan</p>
+                  <p className="text-muted-foreground mt-0.5">
+                    Sign in with Google to draft and save live plans, or turn on Demo workspace to
+                    explore without an account. You can connect Calendar, Trello, and Dropbox later
+                    before approving.
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewMode(true)}
+                    className="text-muted-foreground hover:text-foreground cursor-pointer text-xs font-medium underline underline-offset-3"
+                  >
+                    Try demo
+                  </button>
+                  <Link
+                    to="/connections"
+                    className="text-primary hover:text-foreground text-xs font-medium underline underline-offset-3"
+                  >
+                    Sign in
+                  </Link>
+                </div>
+              </div>
+            ) : (previewMode || session.authenticated) && missingConnections.length > 0 ? (
               <div className="bg-warning-surface/70 border-warning/25 flex items-center justify-between gap-3 rounded-lg border px-4 py-3">
                 <div className="text-xs">
                   <p className="text-warning font-semibold">
@@ -1259,6 +1341,15 @@ export function PlanScreen() {
             ) : null}
           </div>
         </section>
+
+        <ConfirmDialog
+          open={confirmExampleOpen}
+          onOpenChange={setConfirmExampleOpen}
+          title="Replace current handout?"
+          description="Loading the sample will replace the handout and teammates you entered."
+          confirmLabel="Load example"
+          onConfirm={applySampleHandout}
+        />
       </div>
     );
   }
