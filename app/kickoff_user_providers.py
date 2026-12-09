@@ -10,6 +10,7 @@ import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from typing import Literal
 
 import httpx
 from google.oauth2.credentials import Credentials
@@ -25,6 +26,8 @@ from app.storage_paths import storage_path
 from app.summary_storage import SummaryStore
 
 TRELLO_LIST_ID = re.compile(r"[0-9a-f]{24}")
+# Trello card IDs use the same format.
+TRELLO_CARD_ID = TRELLO_LIST_ID
 TRELLO_BOARDS = (
     "https://api.trello.com/1/members/me/boards"
     "?filter=open&fields=name,memberships&lists=open&list_fields=name"
@@ -96,6 +99,52 @@ def writable_trello_lists(store: SessionStore, owner: str) -> list[TrelloList]:
                     TrelloList(id=item["id"], label=f"{name} / {item['name']}")
                 )
     return found[:MAX_LISTS]
+
+
+CardState = Literal["open", "moved", "closed", "gone"]
+
+
+def trello_card_state(
+    store: SessionStore, owner: str, card_id: str, list_id: str
+) -> CardState:
+    """Whether a card is open in list_id, open elsewhere, archived, or deleted.
+
+    The issue-tracker contract has no card status, so this reads Trello directly.
+    """
+    if not TRELLO_CARD_ID.fullmatch(card_id):
+        raise ProviderUnavailable
+    access = get_connection(store, owner, Provider.TRELLO)
+    try:
+        response = httpx.get(
+            f"https://api.trello.com/1/cards/{card_id}?fields=closed,idList",
+            headers={
+                "Accept": "application/json",
+                "Authorization": trello_authorization(access),
+            },
+            timeout=10,
+            follow_redirects=False,
+        )
+    except httpx.HTTPError:
+        raise ProviderUnavailable from None
+    if response.status_code == 404:
+        return "gone"
+    if response.status_code == 401:
+        if revoked_token(response):
+            report_revoked(store, owner, Provider.TRELLO, access)
+            raise ReconnectRequired
+        raise ProviderUnavailable
+    if response.status_code != 200:
+        raise ProviderUnavailable
+    try:
+        card = response.json()
+        closed, current = card.get("closed"), card.get("idList")
+    except ValueError, AttributeError:
+        raise ProviderUnavailable from None
+    if not isinstance(closed, bool) or not isinstance(current, str):
+        raise ProviderUnavailable
+    if closed:
+        return "closed"
+    return "open" if current == list_id else "moved"
 
 
 def revoked_token(response: httpx.Response) -> bool:

@@ -1,13 +1,15 @@
 """Track 2: "What's left before [date]?" from the user's published plans.
 
 Read-only. The issue-tracker contract stores only a card title, so each task's
-owner and due date come from the approved plan revision that created it. Trello
-confirms which of those cards are still open in their own approved list, and the
-user's Calendar supplies each Kickoff event's current time. A provider that needs
+owner and due date come from the approved plan revision that created it. Only
+work published through Kickoff is included. Trello confirms which of those cards
+are still open in their own approved list; a card missing from that list is
+looked up, and only an archived or deleted card counts as done. The user's
+Calendar supplies each Kickoff event's current time. A provider that needs
 reconnecting is in ``missing_providers``; one that failed for now is in
-``unavailable_providers``. Tasks whose status could not be read (a failed list,
-or a list longer than one page) are in ``unconfirmed``. The rest of the answer
-is still returned.
+``unavailable_providers``. Tasks whose status could not be confirmed (a failed
+read, or an open card moved to another list) are in ``unconfirmed``. The rest of
+the answer is still returned.
 """
 
 import json
@@ -28,12 +30,18 @@ from app.kickoff_plans import ExecutionItem, PlanDraft, PlanExecution
 from app.kickoff_providers import ProviderUnavailable, ReconnectRequired
 from app.kickoff_run_access import Operation, run_owner
 from app.kickoff_sessions import Session, SessionStore
-from app.kickoff_user_providers import calendar_service, issue_provider
+from app.kickoff_user_providers import (
+    calendar_service,
+    issue_provider,
+    trello_card_state,
+)
 
 router = APIRouter()
 ProgressProvider = Literal["trello", "calendar"]
 # A plan's events are within a term; look no further than a year ahead.
 MAX_DAYS = 366
+# Cards not found in their list are looked up one by one, up to this many.
+MAX_CARD_LOOKUPS = 25
 
 
 class RemainingItem(BaseModel):
@@ -53,7 +61,7 @@ class WhatsLeft(BaseModel):
     question: str
     summary: str
     items: list[RemainingItem]
-    # Tasks due by the cutoff whose open status could not be checked.
+    # Tasks due by the cutoff whose open status could not be confirmed.
     unconfirmed: list[RemainingItem]
     # Needs reconnecting.
     missing_providers: list[ProgressProvider]
@@ -161,6 +169,7 @@ def whats_left(
         except ProviderUnavailable:
             if "trello" not in unavailable:
                 unavailable.append("trello")
+    lookups = 0
     for entry, task, item in cards:
         assert task.due_date is not None
         found = lists[str(entry.plan.trello_list_id)]
@@ -178,9 +187,31 @@ def whats_left(
             unconfirmed.append(remaining)
         elif item.external_id in found.ids:
             items.append(remaining)
-        elif found.truncated:
-            # Not in the first page: it may be open further down, or closed.
-            unconfirmed.append(remaining)
+        else:
+            # Missing from the list read: moving a card does not finish it, so
+            # only an archived or deleted card counts as done.
+            lookups += 1
+            if "trello" in missing or lookups > MAX_CARD_LOOKUPS:
+                unconfirmed.append(remaining)
+                continue
+            try:
+                state = trello_card_state(
+                    store, owner, str(item.external_id), str(entry.plan.trello_list_id)
+                )
+            except ReconnectRequired:
+                missing.append("trello")
+                unconfirmed.append(remaining)
+                continue
+            except ProviderUnavailable:
+                if "trello" not in unavailable:
+                    unavailable.append("trello")
+                unconfirmed.append(remaining)
+                continue
+            if state == "open":
+                # Further down a list longer than one page.
+                items.append(remaining)
+            elif state == "moved":
+                unconfirmed.append(remaining)
 
     events = {
         str(item.external_id): entry
@@ -256,7 +287,7 @@ def summarize(
             f" {names(unavailable)} could not be read right now; try again shortly."
         )
     if unconfirmed:
-        text_ += f" {count(unconfirmed, 'task')} could not be checked in Trello."
+        text_ += f" {count(unconfirmed, 'task')} could not be confirmed in Trello."
     return text_
 
 

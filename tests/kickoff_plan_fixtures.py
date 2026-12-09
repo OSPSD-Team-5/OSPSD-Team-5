@@ -28,6 +28,7 @@ from app import (
 from app.kickoff_grants import get_connection, seal
 from app.kickoff_providers import Grant, Provider
 from app.kickoff_sessions import SessionStore
+from app.kickoff_user_providers import CardState
 from app.summary_storage import StoredSummary, SummaryStorageError
 from tests.kickoff_fixtures import GoogleStub, browser
 from tests.test_kickoff_run_access import service_token
@@ -107,8 +108,12 @@ class Providers:
     boards_status: int = 200
     boards_body: str | None = None
     tokens: list[str] = field(default_factory=list)
-    # Cards removed from their list (done or archived) and created events.
+    # Archived and deleted cards, and created events.
     closed: set[str] = field(default_factory=set)
+    gone: set[str] = field(default_factory=set)
+    # Single-card lookups (card ID, expected list) and their optional failure.
+    card_lookups: list[tuple[str, str]] = field(default_factory=list)
+    card_error: Exception | None = None
     calendar_events: dict[str, Event] = field(default_factory=dict)
     read_error: Exception | None = None
     # card ID -> the list it is in now; per-list read errors; filler open cards.
@@ -147,7 +152,7 @@ class Providers:
                     *(
                         Issue(id=f"card-{n}", title=title)
                         for n, title in enumerate(providers.cards, 1)
-                        if f"card-{n}" not in providers.closed
+                        if f"card-{n}" not in providers.closed | providers.gone
                         and providers.card_lists.get(f"card-{n}") == list_id
                     ),
                 ][:limit]
@@ -157,6 +162,19 @@ class Providers:
 
         assert list_id in (LIST, SECOND)
         return Issues()
+
+    def card_state(
+        self, store: SessionStore, owner: str, card_id: str, list_id: str
+    ) -> CardState:
+        get_connection(store, owner, Provider.TRELLO)
+        self.card_lookups.append((card_id, list_id))
+        if self.card_error is not None:
+            raise self.card_error
+        if card_id in self.gone:
+            return "gone"
+        if card_id in self.closed:
+            return "closed"
+        return "open" if self.card_lists.get(card_id) == list_id else "moved"
 
     def calendar(self, store: SessionStore, owner: str) -> object:
         get_connection(store, owner, Provider.CALENDAR)
@@ -228,6 +246,7 @@ def providers(monkeypatch: pytest.MonkeyPatch) -> Providers:
     for module in (kickoff_publish, kickoff_quick_schedule, kickoff_progress):
         monkeypatch.setattr(module, "issue_provider", fake.issues)
         monkeypatch.setattr(module, "calendar_service", fake.calendar)
+    monkeypatch.setattr(kickoff_progress, "trello_card_state", fake.card_state)
     for module in (kickoff_publish, kickoff_quick_schedule):
         monkeypatch.setattr(module, "summary_store", fake.summary)
     monkeypatch.setattr(httpx, "get", fake.trello_boards)

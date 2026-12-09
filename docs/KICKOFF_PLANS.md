@@ -158,11 +158,17 @@ plans. It only reads.
 - `unavailable_providers`: a read failed for now (an outage, a rate limit, or one
   Trello list that cannot be read). The summary says to try again shortly, not
   to reconnect.
-- `unconfirmed`: tasks due by the cutoff whose open status could not be checked,
-  in the same item shape. This covers a list that failed to read, and a card not
-  found in a list that returned a full page (100 open cards, the issue-tracker
-  contract's limit), where it may be open further down. Other lists' results
-  are still returned.
+- `unconfirmed`: tasks due by the cutoff whose open status could not be
+  confirmed, in the same item shape. This covers a list or card that failed to
+  read, and a card that is still open but was moved out of its approved list:
+  moving a card does not mean it is finished. Other lists' results are still
+  returned.
+
+A card not found among its list's open cards is looked up directly in Trello
+(`GET /1/cards/{id}`; the issue-tracker contract has no card status). An archived
+or deleted card counts as done and is left out. A card still open in its list
+beyond the first page (100 cards) is listed normally. At most 25 cards are
+looked up per request; any others are unconfirmed.
 
 `cutoff_date` must be within a year of today in `timezone`. An unknown
 `timezone` returns `422`.
@@ -184,8 +190,8 @@ Known limits in this revision:
   it from the recorded items before changing it by hand.
 - Card owner and due date are only in the card title, until the issue-tracker
   contract has fields for them.
-- What's left only includes items created through Kickoff plans, and checks at
-  most 100 open cards per Trello list.
+- What's left only includes items created through Kickoff plans, not other
+  cards or events in the connected accounts. Its empty state says so.
 
 ## Verification
 
@@ -197,7 +203,8 @@ write, a changed account before and during publishing, a removed list, session
 end mid-publish, partial failure leftovers, duplicate publish, plans surviving
 logout, Trello list filtering and `401` handling, quick schedule auth order,
 per-user provider construction that ignores the shared `TRELLO_*` settings, and
-what's left (cutoff, closed cards, other users, reconnect versus outage, a card
-moved between two plans' lists, one failing list, a full page of cards, undated
+what's left (cutoff, archived and deleted cards, other users, reconnect versus
+outage, an open card moved out of its list, a card lookup that fails or needs
+reconnecting, one failing list, a full page of cards, undated
 tasks, mixed time zone offsets, the cutoff limit in the user's time zone, the
 Agent route). Provider calls are simulated.
