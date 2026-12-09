@@ -396,7 +396,7 @@ export function WhatsLeftScreen() {
                       Could not verify in Trello ({query.data.unconfirmed.length})
                     </h2>
                     <span className="text-muted-foreground text-[11px]">
-                      List unreadable or over 100 open cards
+                      Moved to another list or unreadable in Trello
                     </span>
                   </div>
                   <div className="divide-border/75 divide-y">

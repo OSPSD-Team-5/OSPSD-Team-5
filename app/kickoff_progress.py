@@ -101,13 +101,7 @@ def published(store: SessionStore, owner: str) -> list[_Published]:
     return found
 
 
-class OpenCards(BaseModel):
-    ids: set[str]
-    # True = the list may hold more open cards than one read returns.
-    truncated: bool
-
-
-def open_cards(store: SessionStore, owner: str, list_id: str) -> OpenCards:
+def open_cards(store: SessionStore, owner: str, list_id: str) -> set[str]:
     provider = issue_provider(store, owner, list_id)
     try:
         issues = provider.list_issues(limit=MAX_LIST_LIMIT)
@@ -115,9 +109,7 @@ def open_cards(store: SessionStore, owner: str, list_id: str) -> OpenCards:
         raise ProviderUnavailable from None
     finally:
         provider.close()
-    return OpenCards(
-        ids={issue.id for issue in issues}, truncated=len(issues) >= MAX_LIST_LIMIT
-    )
+    return {issue.id for issue in issues}
 
 
 def instant(item: RemainingItem, zone: ZoneInfo) -> datetime:
@@ -156,7 +148,7 @@ def whats_left(
         and task.due_date <= cutoff
     ]
     # Each card is checked only against its own approved list; None = unread.
-    lists: dict[str, OpenCards | None] = {
+    lists: dict[str, set[str] | None] = {
         str(entry.plan.trello_list_id): None for entry, _, _ in cards
     }
     for list_id in lists:
@@ -185,7 +177,7 @@ def whats_left(
         )
         if found is None:
             unconfirmed.append(remaining)
-        elif item.external_id in found.ids:
+        elif item.external_id in found:
             items.append(remaining)
         else:
             # Missing from the list read: moving a card does not finish it, so

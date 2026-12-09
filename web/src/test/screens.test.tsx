@@ -1203,6 +1203,7 @@ describe("Upcoming screen (Scenario 2)", () => {
     expect(screen.getByText("Temporary provider issue")).toBeInTheDocument();
     expect(screen.queryByText("Some sources need reconnecting")).not.toBeInTheDocument();
     expect(screen.getByText(/could not verify in trello \(1\)/i)).toBeInTheDocument();
+    expect(screen.getByText("Moved to another list or unreadable in Trello")).toBeInTheDocument();
     expect(screen.getByText("Old backlog card")).toBeInTheDocument();
 
     const progressCall = fetchMock.mock.calls.find(([arg]) => {
