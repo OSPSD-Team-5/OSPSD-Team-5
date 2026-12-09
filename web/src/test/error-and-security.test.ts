@@ -5,13 +5,16 @@ import { buildPreviewDraft } from "@/api/preview-data";
 import { mapApiError } from "@/lib/errors";
 import { computePlanRevision } from "@/lib/plan-revision";
 import {
+  addCalendarDays,
   calendarDayKey,
   combineIsoUtc,
   formatDateTime,
   formatDuration,
+  formatShortCutoffLabel,
   normalizeSummaryFolder,
   safeExternalUrl,
   splitIsoUtc,
+  todayCalendarDay,
 } from "@/lib/utils";
 
 afterEach(() => {
@@ -46,6 +49,11 @@ describe("UTC date/time helpers", () => {
     expect(formatDateTime("2026-12-01")).toBe("Dec 1");
     expect(calendarDayKey("2026-12-01", "America/New_York")).toBe("2026-12-01");
     expect(calendarDayKey("2026-12-01T01:00:00Z", "America/New_York")).toBe("2026-11-30");
+    expect(todayCalendarDay("America/New_York", new Date("2026-12-09T03:00:00Z"))).toBe(
+      "2026-12-08",
+    );
+    expect(addCalendarDays("2026-12-30", 3)).toBe("2027-01-02");
+    expect(formatShortCutoffLabel("2026-12-10")).toBe("Thu Dec 10");
     expect(normalizeSummaryFolder(" /Apps/Kickoff/ ")).toBe("/Apps/Kickoff");
     expect(normalizeSummaryFolder("Apps/Kickoff/")).toBe("/Apps/Kickoff");
   });
@@ -72,7 +80,10 @@ describe("mapApiError", () => {
   });
 
   it("maps 401 to unauthorized and reconnect_required to the affected vertical", () => {
-    expect(mapApiError({ httpStatus: 401 }).code).toBe("unauthorized");
+    const unauth = mapApiError({ httpStatus: 401 });
+    expect(unauth.code).toBe("unauthorized");
+    expect(unauth.title).toBe("Sign in required");
+    expect(unauth.guidance).toContain("Connected apps");
 
     const reconnect = mapApiError({
       code: "reconnect_required",
