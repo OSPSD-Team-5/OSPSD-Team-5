@@ -5,7 +5,9 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { setCsrfToken } from "@/api/client";
+import { SAMPLE_HANDOUT } from "@/api/preview-data";
 import { AppProvider, SESSION_QUERY_KEY } from "@/components/app-context";
+import { addCalendarDays, getBrowserTimeZone, todayCalendarDay } from "@/lib/utils";
 import { router as appRouter } from "@/router";
 
 function renderApp(initialPath: string, { previewMode = false } = {}) {
@@ -1005,11 +1007,54 @@ describe("New plan studio (Scenario 1)", () => {
     await user.click(screen.getByRole("button", { name: /draft team plan/i }));
 
     expect(await screen.findByText("Which day is the demo?")).toBeInTheDocument();
-    await user.type(screen.getByLabelText("Clarification answer"), "Friday Dec 4");
-    await user.click(screen.getByRole("button", { name: /^send$/i }));
+    await user.type(screen.getByLabelText("Clarification answer"), "Friday Dec 4{Enter}");
 
     expect(await screen.findByText(/external service failed/i)).toBeInTheDocument();
     expect(screen.queryByText(/stale previous turn result/i)).not.toBeInTheDocument();
+  });
+
+  it("tells signed-out visitors to sign in up front and lets them switch to Demo workspace", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/auth/session")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ detail: "Sign in required." }), {
+            status: 401,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      throw new Error(`Unexpected fetch while signed out: ${url}`);
+    });
+
+    const user = userEvent.setup();
+    renderApp("/", { previewMode: false });
+
+    expect(await screen.findByText("Sign in to draft a team plan")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /sign in to draft/i })).toBeInTheDocument();
+    expect(screen.queryByText(/you can draft now/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/session expired/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /try demo/i }));
+    expect(await screen.findByRole("button", { name: /draft team plan/i })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("confirms before Try an example overwrites custom handout text", async () => {
+    const user = userEvent.setup();
+    renderApp("/", { previewMode: true });
+
+    const textarea = await screen.findByLabelText(/assignment handout/i);
+    await user.type(textarea, "My custom CS-UY 3943 sprint prompt");
+    await user.click(screen.getByRole("button", { name: /try an example/i }));
+
+    expect(await screen.findByText("Replace current handout?")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^cancel$/i }));
+    expect(textarea).toHaveValue("My custom CS-UY 3943 sprint prompt");
+
+    await user.click(screen.getByRole("button", { name: /try an example/i }));
+    await user.click(await screen.findByRole("button", { name: /load example/i }));
+    expect(textarea).toHaveValue(SAMPLE_HANDOUT);
   });
 });
 
@@ -1129,18 +1174,32 @@ describe("Upcoming screen (Scenario 2)", () => {
     ]);
   });
 
-  it("renders deadline items grouped by day and shows a clear empty state for an earlier cutoff", async () => {
+  it("renders relative cutoff shortcuts, filters by tomorrow, and shows a clear empty state for an earlier cutoff", async () => {
     const user = userEvent.setup();
+    const today = todayCalendarDay(getBrowserTimeZone());
+    const tomorrow = addCalendarDays(today, 1);
+    const nextWeek = addCalendarDays(today, 7);
+    const earlier = addCalendarDays(today, -3);
+
     renderApp("/whats-left", { previewMode: true });
 
-    expect(await screen.findByText(/3 items due on or before 2026-12-01/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(new RegExp(`3 items due on or before ${nextWeek}`, "i")),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^tomorrow$/i }));
+    expect(
+      await screen.findByText(new RegExp(`1 item due on or before ${tomorrow}`, "i")),
+    ).toBeInTheDocument();
 
     const cutoff = screen.getByLabelText(/due by/i);
     await user.clear(cutoff);
-    await user.type(cutoff, "2026-11-25");
+    await user.type(cutoff, earlier);
     await user.click(screen.getByRole("button", { name: /^check$/i }));
 
-    expect(await screen.findByText(/nothing is due on or before 2026-11-25/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(new RegExp(`nothing is due on or before ${earlier}`, "i")),
+    ).toBeInTheDocument();
   });
 
   it("parses live Track 2 snake_case progress, timezone, unconfirmed tasks, and provider outages", async () => {

@@ -11,22 +11,40 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { mapApiError } from "@/lib/errors";
 import {
+  addCalendarDays,
   avatarToneClass,
   calendarDayKey,
   cn,
   formatDateTime,
   formatDayHeading,
+  formatShortCutoffLabel,
   getBrowserTimeZone,
   getInitials,
   safeExternalUrl,
+  todayCalendarDay,
 } from "@/lib/utils";
 import { ProgressChatScreen } from "@/screens/progress-chat-screen";
 
-const QUICK_CUTOFFS = [
-  { label: "Tomorrow", date: "2026-11-30" },
-  { label: "Tue Dec 1", date: "2026-12-01" },
-  { label: "Wed Dec 2", date: "2026-12-02" },
-] as const;
+interface QuickCutoffPreset {
+  label: string;
+  questionTarget: string;
+  date: string;
+}
+
+function buildQuickCutoffs(
+  today: string,
+): readonly [QuickCutoffPreset, QuickCutoffPreset, QuickCutoffPreset] {
+  const tomorrow = addCalendarDays(today, 1);
+  const inThreeDays = addCalendarDays(today, 3);
+  const inSevenDays = addCalendarDays(today, 7);
+  const threeDaysLabel = formatShortCutoffLabel(inThreeDays);
+  const sevenDaysLabel = formatShortCutoffLabel(inSevenDays);
+  return [
+    { label: "Tomorrow", questionTarget: "tomorrow", date: tomorrow },
+    { label: threeDaysLabel, questionTarget: threeDaysLabel, date: inThreeDays },
+    { label: sevenDaysLabel, questionTarget: sevenDaysLabel, date: inSevenDays },
+  ];
+}
 
 function groupByDay(items: WhatsLeftItem[], timeZone: string): Array<[string, WhatsLeftItem[]]> {
   const buckets = new Map<string, WhatsLeftItem[]>();
@@ -43,27 +61,32 @@ export function WhatsLeftScreen() {
   const { previewMode, session } = useAppContext();
   const [chatOpen, setChatOpen] = useState(false);
 
-  const [cutoffInput, setCutoffInput] = useState("2026-12-01");
-  const [questionInput, setQuestionInput] = useState("What's left before Tuesday?");
-  const [submitted, setSubmitted] = useState({
-    cutoffDate: "2026-12-01",
-    question: "What's left before Tuesday?",
-  });
-
   const timezone = getBrowserTimeZone();
+  const today = todayCalendarDay(timezone);
+  const quickCutoffs = buildQuickCutoffs(today);
+  const defaultPreset = quickCutoffs[2];
+  const defaultQuestion = `What's left before ${defaultPreset.questionTarget}?`;
+
+  const [cutoffInput, setCutoffInput] = useState(defaultPreset.date);
+  const [questionInput, setQuestionInput] = useState(defaultQuestion);
+  const [submitted, setSubmitted] = useState({
+    cutoffDate: defaultPreset.date,
+    question: defaultQuestion,
+  });
 
   const query = useQuery({
     queryKey: [
       "kickoff",
       "whats-left",
       previewMode,
+      today,
       submitted.cutoffDate,
       submitted.question,
       timezone,
     ],
     queryFn: async () => {
       if (previewMode) {
-        return buildPreviewWhatsLeft(submitted.cutoffDate, submitted.question);
+        return buildPreviewWhatsLeft(submitted.cutoffDate, submitted.question, today);
       }
       return queryWhatsLeft({ ...submitted, timezone });
     },
@@ -73,7 +96,7 @@ export function WhatsLeftScreen() {
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    const nextCutoff = cutoffInput.trim() || "2026-12-01";
+    const nextCutoff = cutoffInput.trim() || defaultPreset.date;
     const nextQuestion = questionInput.trim() || `What's left before ${nextCutoff}?`;
     if (nextCutoff === submitted.cutoffDate && nextQuestion === submitted.question) {
       void query.refetch();
@@ -82,11 +105,11 @@ export function WhatsLeftScreen() {
     setSubmitted({ cutoffDate: nextCutoff, question: nextQuestion });
   }
 
-  function applyQuickCutoff(date: string, label: string) {
-    const nextQuestion = `What's left before ${label}?`;
-    setCutoffInput(date);
+  function applyQuickCutoff(preset: QuickCutoffPreset) {
+    const nextQuestion = `What's left before ${preset.questionTarget}?`;
+    setCutoffInput(preset.date);
     setQuestionInput(nextQuestion);
-    setSubmitted({ cutoffDate: date, question: nextQuestion });
+    setSubmitted({ cutoffDate: preset.date, question: nextQuestion });
   }
 
   const uiError =
@@ -120,24 +143,25 @@ export function WhatsLeftScreen() {
   return (
     <div className="flex flex-1 flex-col">
       {/* Top contextual header */}
-      <div className="border-border/80 flex h-13 items-center justify-between border-b px-6 lg:px-8">
+      <div className="border-border/80 flex min-h-13 flex-wrap items-center justify-between gap-2 border-b px-6 py-2 lg:px-8">
         <div className="flex items-center gap-2">
           <span className="text-foreground text-[13px] font-semibold">Upcoming</span>
-          <span className="text-muted-foreground text-xs">Read-only · Trello & Calendar</span>
+          <span className="text-muted-foreground text-xs">Read-only • Trello & Calendar</span>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {!previewMode ? (
             <Button variant="outline" size="sm" onClick={() => setChatOpen(true)}>
               Ask Agent
             </Button>
           ) : null}
-          {QUICK_CUTOFFS.map((preset) => {
+          {quickCutoffs.map((preset) => {
             const active = submitted.cutoffDate === preset.date;
             return (
               <button
                 key={preset.date}
                 type="button"
-                onClick={() => applyQuickCutoff(preset.date, preset.label)}
+                aria-pressed={active}
+                onClick={() => applyQuickCutoff(preset)}
                 className={cn(
                   "cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
                   active
@@ -215,9 +239,18 @@ export function WhatsLeftScreen() {
               title={uiError.title}
               description={uiError.guidance}
               action={
-                <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
-                  Retry
-                </Button>
+                uiError.code === "unauthorized" ? (
+                  <Link
+                    to="/connections"
+                    className="text-foreground hover:text-primary text-xs font-medium underline underline-offset-2"
+                  >
+                    Sign in
+                  </Link>
+                ) : (
+                  <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
+                    Retry
+                  </Button>
+                )
               }
             />
           ) : null}

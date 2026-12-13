@@ -103,8 +103,8 @@ const ERROR_COPY: Record<ApiErrorCode, { title: string; guidance: string }> = {
     guidance: "You can still open saved plans and check progress. Try again once work resumes.",
   },
   unauthorized: {
-    title: "Session expired",
-    guidance: "Sign in again on the Connections page to continue.",
+    title: "Sign in required",
+    guidance: "Sign in with Google on Connected apps to continue.",
   },
   network_error: {
     title: "Could not reach the Kickoff API",

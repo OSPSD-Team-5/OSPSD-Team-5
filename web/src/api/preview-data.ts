@@ -1,5 +1,6 @@
 import type { DraftPlan, PublishOutcome, SessionState, WhatsLeftResponse } from "@/api/types";
 import { computePlanRevision } from "@/lib/plan-revision";
+import { addCalendarDays, getBrowserTimeZone, todayCalendarDay } from "@/lib/utils";
 
 export const SAMPLE_HANDOUT = `CS-UY 3943 — HW3 Milestone 2: Build and Ship Kickoff
 Due: Wednesday, December 2, 2026 before class.
@@ -143,13 +144,20 @@ export function buildPreviewPublishOutcome(plan: DraftPlan): PublishOutcome {
   };
 }
 
-export function buildPreviewWhatsLeft(cutoffDate: string, question: string): WhatsLeftResponse {
+export function buildPreviewWhatsLeft(
+  cutoffDate: string,
+  question: string,
+  today: string = todayCalendarDay(getBrowserTimeZone()),
+): WhatsLeftResponse {
+  const dayOne = addCalendarDays(today, 1);
+  const dayTwo = addCalendarDays(today, 2);
+  const dayThree = addCalendarDays(today, 3);
   const allItems = [
     {
       id: "wl-1",
       provider: "trello" as const,
       title: "Wire per-user Trello credentials and OAuth 1.0a connect",
-      dueAt: "2026-11-30T23:59:00Z",
+      dueAt: `${dayOne}T23:59:00Z`,
       owner: "Jim",
       url: "https://trello.com/c/demo2",
     },
@@ -157,7 +165,7 @@ export function buildPreviewWhatsLeft(cutoffDate: string, question: string): Wha
       id: "wl-2",
       provider: "calendar" as const,
       title: "Milestone 2 game day & release freeze",
-      dueAt: "2026-12-01T19:00:00Z",
+      dueAt: `${dayTwo}T19:00:00Z`,
       owner: "Team 5",
       url: "https://calendar.google.com/calendar/event?eid=demo2",
     },
@@ -165,7 +173,7 @@ export function buildPreviewWhatsLeft(cutoffDate: string, question: string): Wha
       id: "wl-3",
       provider: "trello" as const,
       title: "Run 5x agent evaluations and adversarial checks",
-      dueAt: "2026-12-01T23:59:00Z",
+      dueAt: `${dayThree}T23:59:00Z`,
       owner: "Juno",
       url: "https://trello.com/c/demo3",
     },

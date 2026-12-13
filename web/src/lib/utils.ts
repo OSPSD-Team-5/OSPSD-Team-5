@@ -74,6 +74,39 @@ export function calendarDayKey(isoOrDate: string, timeZone: string): string {
   }
 }
 
+/** Returns today's YYYY-MM-DD calendar date in the given IANA time zone. */
+export function todayCalendarDay(timeZone: string, now: Date = new Date()): string {
+  return calendarDayKey(now.toISOString(), timeZone);
+}
+
+/** Adds `days` calendar days to a `YYYY-MM-DD` date string without timezone drift. */
+export function addCalendarDays(isoDate: string, days: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  if (!match) return isoDate;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const shifted = new Date(Date.UTC(year, month - 1, day + days, 12, 0, 0));
+  const yyyy = String(shifted.getUTCFullYear()).padStart(4, "0");
+  const mm = String(shifted.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(shifted.getUTCDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+/** Formats a `YYYY-MM-DD` date as a compact cutoff label (e.g., `"Thu Dec 10"`). */
+export function formatShortCutoffLabel(isoDate: string): string {
+  const parsed = new Date(`${isoDate.trim()}T12:00:00Z`);
+  if (Number.isNaN(parsed.getTime())) return isoDate;
+  return new Intl.DateTimeFormat("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  })
+    .format(parsed)
+    .replace(",", "");
+}
+
 /** Normalizes a Dropbox folder path by trimming whitespace and removing trailing slashes. */
 export function normalizeSummaryFolder(raw: string): string {
   const trimmed = raw.trim();
