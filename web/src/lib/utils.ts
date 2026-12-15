@@ -115,28 +115,33 @@ export function normalizeSummaryFolder(raw: string): string {
   return withoutTrailing.startsWith("/") ? withoutTrailing : `/${withoutTrailing}`;
 }
 
-/**
- * Splits an ISO-8601 timestamp into `{ date: "YYYY-MM-DD", time: "HH:MM" }` in UTC so date/time
- * pickers stay deterministic across environments.
- */
-export function splitIsoUtc(iso: string): { date: string; time: string } {
+export function localTimeParts(iso: string): { date: string; time: string } {
   const parsed = new Date(iso);
-  if (Number.isNaN(parsed.getTime())) {
-    return { date: "2026-12-01", time: "15:00" };
-  }
-  const yyyy = String(parsed.getUTCFullYear()).padStart(4, "0");
-  const mm = String(parsed.getUTCMonth() + 1).padStart(2, "0");
-  const dd = String(parsed.getUTCDate()).padStart(2, "0");
-  const hh = String(parsed.getUTCHours()).padStart(2, "0");
-  const min = String(parsed.getUTCMinutes()).padStart(2, "0");
-  return { date: `${yyyy}-${mm}-${dd}`, time: `${hh}:${min}` };
+  if (Number.isNaN(parsed.getTime())) return { date: "", time: "" };
+  const date = [
+    String(parsed.getFullYear()).padStart(4, "0"),
+    twoDigits(parsed.getMonth() + 1),
+    twoDigits(parsed.getDate()),
+  ].join("-");
+  return { date, time: twoDigits(parsed.getHours()) + ":" + twoDigits(parsed.getMinutes()) };
 }
 
-/** Combines `"YYYY-MM-DD"` and `"HH:MM"` into a UTC ISO-8601 string with `Z`. */
-export function combineIsoUtc(date: string, time: string): string {
-  const cleanDate = date.trim() || "2026-12-01";
-  const cleanTime = time.trim() || "15:00";
-  return `${cleanDate}T${cleanTime}:00Z`;
+function twoDigits(value: number) {
+  return String(value).padStart(2, "0");
+}
+
+export function localTimeToIso(date: string, time: string): string {
+  if (!DATE_ONLY_PATTERN.test(date) || !/^\d{2}:\d{2}$/.test(time)) return "";
+  const instant = new Date(date + "T" + time);
+  if (Number.isNaN(instant.getTime())) return "";
+  const iso = instant.toISOString().replace(".000Z", "Z");
+  // Date normalizes nonexistent wall times during spring-forward.
+  const parts = localTimeParts(iso);
+  return parts.date === date && parts.time === time ? iso : "";
+}
+
+export function tomorrowLocal() {
+  return addCalendarDays(todayCalendarDay(getBrowserTimeZone()), 1);
 }
 
 /** Formats an event's month/day stub (e.g., `{ month: "NOV", day: "29" }`). */

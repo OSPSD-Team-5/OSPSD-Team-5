@@ -72,13 +72,17 @@ import {
 import { mapApiError, type MappedUiError } from "@/lib/errors";
 import { computePlanRevision } from "@/lib/plan-revision";
 import {
+  addCalendarDays,
+  getBrowserTimeZone,
+  tomorrowLocal,
+  todayCalendarDay,
   avatarToneClass,
   cn,
-  combineIsoUtc,
+  localTimeToIso,
   formatDuration,
   getInitials,
   safeExternalUrl,
-  splitIsoUtc,
+  localTimeParts,
 } from "@/lib/utils";
 
 const DATE_PATTERN =
@@ -171,14 +175,16 @@ function buildSprintColumns(plan: DraftPlan): SprintDayColumn[] {
     if (!Number.isNaN(ms)) allDates.push(ms);
   }
   for (const event of plan.events) {
-    const { date } = splitIsoUtc(event.start);
+    const { date } = localTimeParts(event.start);
     const ms = Date.parse(`${date}T12:00:00Z`);
     if (!Number.isNaN(ms)) allDates.push(ms);
   }
 
   const dayMs = 86_400_000;
-  const maxMs = allDates.length > 0 ? Math.max(...allDates) : Date.parse("2026-12-01T12:00:00Z");
-  const endMs = maxMs + dayMs;
+  const endMs =
+    allDates.length > 0
+      ? Math.max(...allDates)
+      : Date.parse(todayCalendarDay(getBrowserTimeZone()) + "T12:00:00Z");
   const startMs = endMs - 4 * dayMs;
 
   const weekdayFmt = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
@@ -194,9 +200,9 @@ function buildSprintColumns(plan: DraftPlan): SprintDayColumn[] {
       isoDate,
       weekday: weekdayFmt.format(current),
       dayNum: String(current.getUTCDate()),
-      isDueDay: i === 4,
+      isDueDay: plan.tasks.some((task) => task.dueDate === isoDate),
       tasks: plan.tasks.filter((task) => task.dueDate === isoDate),
-      events: plan.events.filter((event) => splitIsoUtc(event.start).date === isoDate),
+      events: plan.events.filter((event) => localTimeParts(event.start).date === isoDate),
     });
   }
 
@@ -204,7 +210,7 @@ function buildSprintColumns(plan: DraftPlan): SprintDayColumn[] {
 }
 
 function formatCompactTime(iso: string): string {
-  const { time } = splitIsoUtc(iso);
+  const { time } = localTimeParts(iso);
   const [hhRaw, mmRaw] = time.split(":");
   const hh = Number(hhRaw ?? 0);
   const mm = mmRaw ?? "00";
@@ -267,6 +273,7 @@ export function PlanScreen() {
   const [draft, setDraft] = useState<DraftPlan | null>(null);
   const [approvedRevision, setApprovedRevision] = useState<string | null>(null);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const invalidMilestone = draft?.events.some((item) => !formatDuration(item.start, item.end));
   const [invalidatedByEdit, setInvalidatedByEdit] = useState(false);
   const [drafting, setDrafting] = useState(false);
   const [savingRevision, setSavingRevision] = useState(false);
@@ -782,7 +789,7 @@ export function PlanScreen() {
           id: `task-${Date.now()}-${seq}`,
           title: "New deliverable",
           owner: memberOptions[0] ?? "Unassigned",
-          dueDate: "2026-12-01",
+          dueDate: tomorrowLocal(),
         },
       ],
     }));
@@ -796,6 +803,10 @@ export function PlanScreen() {
   }
 
   function updateEvent(id: string, patch: Partial<PlannedEvent>) {
+    if (patch.start === "" || patch.end === "") {
+      toast.error("Choose a valid date and time in " + getBrowserTimeZone() + ".");
+      return;
+    }
     mutateDraft((current) => ({
       ...current,
       events: current.events.map((item) => (item.id === id ? { ...item, ...patch } : item)),
@@ -803,6 +814,7 @@ export function PlanScreen() {
   }
 
   function addEvent() {
+    const day = tomorrowLocal();
     if (draft && draft.events.length >= 50) {
       toast.error("A plan can contain at most 50 Calendar milestones.");
       return;
@@ -816,8 +828,8 @@ export function PlanScreen() {
         {
           id: `event-${Date.now()}-${seq}`,
           title: "Team check-in",
-          start: "2026-11-30T19:00:00Z",
-          end: "2026-11-30T19:45:00Z",
+          start: localTimeToIso(day, "15:00"),
+          end: localTimeToIso(day, "15:45"),
         },
       ],
     }));
@@ -1774,7 +1786,7 @@ export function PlanScreen() {
                               col.isDueDay ? "text-primary font-semibold" : "text-muted-foreground",
                             )}
                           >
-                            {col.isDueDay ? `${col.dayNum} · Due` : col.dayNum}
+                            {col.isDueDay ? `${col.dayNum} Due` : col.dayNum}
                           </span>
                         </div>
 
@@ -1798,9 +1810,7 @@ export function PlanScreen() {
                             </div>
                           ))}
                           {col.tasks.length === 0 && col.events.length === 0 ? (
-                            <span className="text-muted-foreground/55 text-[11px]">
-                              {col.isDueDay ? "Submit & launch" : "Open"}
-                            </span>
+                            <span className="text-muted-foreground/55 text-[11px]">Open</span>
                           ) : null}
                         </div>
                       </div>
@@ -1934,9 +1944,12 @@ export function PlanScreen() {
                       </div>
 
                       <div className="divide-border/75 divide-y">
+                        <p className="text-muted-foreground py-2 text-xs">
+                          Local time ({getBrowserTimeZone().replaceAll("_", " ")})
+                        </p>
                         {draft.events.map((item, idx) => {
-                          const startParts = splitIsoUtc(item.start);
-                          const endParts = splitIsoUtc(item.end);
+                          const startParts = localTimeParts(item.start);
+                          const endParts = localTimeParts(item.end);
                           const duration = formatDuration(item.start, item.end);
 
                           return (
@@ -1956,17 +1969,30 @@ export function PlanScreen() {
                                     <span className="bg-calendar-surface text-calendar shrink-0 rounded px-1.5 py-0.5 font-mono text-[10.5px] font-medium tabular-nums">
                                       {duration}
                                     </span>
-                                  ) : null}
+                                  ) : (
+                                    <span role="alert" className="text-destructive text-xs">
+                                      End must follow start.
+                                    </span>
+                                  )}
                                 </div>
-                                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                <div className="mt-1 flex flex-wrap items-center gap-1">
+                                  <span className="text-muted-foreground w-7 text-xs">Start</span>
                                   <InlineDateInput
                                     aria-label={`Milestone ${idx + 1} date`}
                                     type="date"
                                     value={startParts.date}
                                     onChange={(event) =>
                                       updateEvent(item.id, {
-                                        start: combineIsoUtc(event.target.value, startParts.time),
-                                        end: combineIsoUtc(event.target.value, endParts.time),
+                                        start: localTimeToIso(event.target.value, startParts.time),
+                                        end: localTimeToIso(
+                                          addCalendarDays(
+                                            event.target.value,
+                                            (Date.parse(endParts.date) -
+                                              Date.parse(startParts.date)) /
+                                              86_400_000,
+                                          ),
+                                          endParts.time,
+                                        ),
                                       })
                                     }
                                   />
@@ -1976,18 +2002,30 @@ export function PlanScreen() {
                                     value={startParts.time}
                                     onChange={(event) =>
                                       updateEvent(item.id, {
-                                        start: combineIsoUtc(startParts.date, event.target.value),
+                                        start: localTimeToIso(startParts.date, event.target.value),
                                       })
                                     }
                                   />
-                                  <span className="text-muted-foreground text-xs">to</span>
+                                </div>
+                                <div className="mt-1 flex flex-wrap items-center gap-1">
+                                  <span className="text-muted-foreground w-7 text-xs">End</span>
+                                  <InlineDateInput
+                                    aria-label={`Milestone ${idx + 1} end date`}
+                                    type="date"
+                                    value={endParts.date}
+                                    onChange={(event) =>
+                                      updateEvent(item.id, {
+                                        end: localTimeToIso(event.target.value, endParts.time),
+                                      })
+                                    }
+                                  />
                                   <InlineDateInput
                                     aria-label={`Milestone ${idx + 1} end time`}
                                     type="time"
                                     value={endParts.time}
                                     onChange={(event) =>
                                       updateEvent(item.id, {
-                                        end: combineIsoUtc(endParts.date, event.target.value),
+                                        end: localTimeToIso(endParts.date, event.target.value),
                                       })
                                     }
                                   />
@@ -1997,7 +2035,7 @@ export function PlanScreen() {
                                 type="button"
                                 aria-label={`Remove milestone ${idx + 1}`}
                                 onClick={() => removeEvent(item.id)}
-                                className="text-muted-foreground/60 hover:text-destructive mt-1 cursor-pointer rounded p-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+                                className="text-muted-foreground hover:text-destructive mt-1 cursor-pointer rounded p-1"
                               >
                                 <Trash2 className="size-3.5" />
                               </button>
@@ -2081,6 +2119,7 @@ export function PlanScreen() {
                       type="checkbox"
                       checked={isApproved}
                       disabled={
+                        invalidMilestone ||
                         approving ||
                         savingRevision ||
                         publishing ||
@@ -2114,7 +2153,9 @@ export function PlanScreen() {
                       <Button
                         variant="outline"
                         size="md"
-                        disabled={savingRevision || approving || publishing || drafting}
+                        disabled={
+                          invalidMilestone || savingRevision || approving || publishing || drafting
+                        }
                         onClick={() => void handleSaveChanges()}
                       >
                         <Save />
@@ -2124,6 +2165,7 @@ export function PlanScreen() {
                     <Button
                       onClick={() => void handlePublish()}
                       disabled={
+                        invalidMilestone ||
                         !isApproved ||
                         publishing ||
                         approving ||

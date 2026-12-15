@@ -10,13 +10,20 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { mapApiError, type MappedUiError } from "@/lib/errors";
-import { combineIsoUtc, formatDuration, normalizeSummaryFolder, splitIsoUtc } from "@/lib/utils";
+import {
+  getBrowserTimeZone,
+  tomorrowLocal,
+  localTimeToIso,
+  formatDuration,
+  normalizeSummaryFolder,
+  localTimeParts,
+} from "@/lib/utils";
 
 export function WorkflowScreen() {
   const { previewMode, session } = useAppContext();
 
   const [title, setTitle] = useState("Kickoff team check-in");
-  const [date, setDate] = useState("2026-12-01");
+  const [date, setDate] = useState(tomorrowLocal);
   const [startTime, setStartTime] = useState("15:00");
   const [endTime, setEndTime] = useState("15:30");
   const [trelloListId, setTrelloListId] = useState("");
@@ -69,8 +76,8 @@ export function WorkflowScreen() {
     requireM2Destinations &&
     (!effectiveTrelloListId || !normalizedFolder || normalizedFolder === "/");
 
-  const startIso = combineIsoUtc(date, startTime);
-  const endIso = combineIsoUtc(date, endTime);
+  const startIso = localTimeToIso(date, startTime);
+  const endIso = localTimeToIso(date, endTime);
   const duration = formatDuration(startIso, endIso);
   const invalidTimeRange = !duration;
 
@@ -192,7 +199,7 @@ export function WorkflowScreen() {
 
             <div className="flex flex-col gap-1.5">
               <label htmlFor="wf-date" className="text-foreground text-xs font-medium">
-                Date (UTC)
+                Date ({getBrowserTimeZone()})
               </label>
               <input
                 id="wf-date"
@@ -288,7 +295,9 @@ export function WorkflowScreen() {
 
             {invalidTimeRange ? (
               <p role="alert" className="text-destructive text-xs font-medium">
-                End time must be after start time.
+                {!startIso || !endIso
+                  ? "Choose a valid local date and time."
+                  : "End time must be after start time."}
               </p>
             ) : (
               <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
@@ -384,9 +393,9 @@ export function WorkflowScreen() {
                           {result.event.title}
                         </p>
                         <p className="text-muted-foreground font-mono text-xs tabular-nums">
-                          {splitIsoUtc(result.event.start).date}{" "}
-                          {splitIsoUtc(result.event.start).time} -{" "}
-                          {splitIsoUtc(result.event.end).time} UTC
+                          {localTimeParts(result.event.start).date}{" "}
+                          {localTimeParts(result.event.start).time} -{" "}
+                          {localTimeParts(result.event.end).time} {getBrowserTimeZone()}
                         </p>
                       </div>
                     </div>
@@ -446,7 +455,7 @@ export function WorkflowScreen() {
                           1 Google Calendar event
                         </p>
                         <p className="text-muted-foreground font-mono text-xs tabular-nums">
-                          {calendarTarget} · {date} {startTime}-{endTime} UTC
+                          {calendarTarget} · {date} {startTime}-{endTime} {getBrowserTimeZone()}
                         </p>
                       </div>
                     </div>

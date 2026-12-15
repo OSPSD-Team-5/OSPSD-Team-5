@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -30,6 +30,7 @@ function renderApp(initialPath: string, { previewMode = false } = {}) {
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
   setCsrfToken(null);
   window.history.replaceState({}, "", "/");
@@ -187,6 +188,8 @@ describe("New plan studio (Scenario 1)", () => {
     const listId = "507f1f77bcf86cd799439011";
     let turnCount = 0;
 
+    vi.stubEnv("TZ", "America/New_York");
+    const revisions: unknown[] = [];
     const approvalPayloads: unknown[] = [];
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -316,6 +319,11 @@ describe("New plan studio (Scenario 1)", () => {
       }
 
       if (url.endsWith(`/api/plans/${planId}/revisions`) && method === "POST") {
+        revisions.push(
+          input instanceof Request
+            ? await input.clone().json()
+            : await new Response(init?.body).json(),
+        );
         return new Response(
           JSON.stringify({
             plan_id: planId,
@@ -330,8 +338,8 @@ describe("New plan studio (Scenario 1)", () => {
                 {
                   id: "e1",
                   title: "Demo day",
-                  start: "2026-12-02T15:00:00Z",
-                  end: "2026-12-02T16:00:00Z",
+                  start: "2026-12-02T23:00:00Z",
+                  end: "2026-12-03T00:15:00Z",
                 },
               ],
               trello_list_id: listId,
@@ -386,8 +394,8 @@ describe("New plan studio (Scenario 1)", () => {
                 {
                   id: "e1",
                   title: "Demo day",
-                  start: "2026-12-02T15:00:00Z",
-                  end: "2026-12-02T16:00:00Z",
+                  start: "2026-12-02T23:00:00Z",
+                  end: "2026-12-03T00:15:00Z",
                 },
               ],
               trello_list_id: listId,
@@ -475,9 +483,18 @@ describe("New plan studio (Scenario 1)", () => {
     await user.type(screen.getByLabelText("Dropbox summary folder"), "/Apps/Kickoff/HW3");
 
     const approveBox = screen.getByRole("checkbox", { name: /approve 1 trello tasks/i });
+    const startField = screen.getByLabelText("Milestone 1 start time");
+    expect(startField).toHaveValue("10:00");
+    fireEvent.change(startField, { target: { value: "18:00" } });
+    expect(approveBox).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Milestone 1 end time"), { target: { value: "19:15" } });
+    expect(approveBox).toBeEnabled();
     await user.click(approveBox);
 
     await waitFor(() => {
+      expect(revisions).toMatchObject([
+        { plan: { events: [{ start: "2026-12-02T23:00:00Z", end: "2026-12-03T00:15:00Z" }] } },
+      ]);
       expect(approvalPayloads).toEqual([
         {
           revision: 2,

@@ -1,19 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { disconnectProvider, fetchSession, setCsrfToken } from "@/api/client";
-import { buildPreviewDraft } from "@/api/preview-data";
+import { buildPreviewDraft, buildPreviewWhatsLeft } from "@/api/preview-data";
 import { mapApiError } from "@/lib/errors";
 import { computePlanRevision } from "@/lib/plan-revision";
 import {
   addCalendarDays,
   calendarDayKey,
-  combineIsoUtc,
+  localTimeToIso,
   formatDateTime,
   formatDuration,
   formatShortCutoffLabel,
   normalizeSummaryFolder,
   safeExternalUrl,
-  splitIsoUtc,
+  localTimeParts,
   todayCalendarDay,
 } from "@/lib/utils";
 
@@ -36,13 +36,29 @@ describe("safeExternalUrl", () => {
   });
 });
 
-describe("UTC date/time helpers", () => {
+describe("Local date/time helpers", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
   it("round-trips ISO timestamps cleanly through human date and time pickers", () => {
-    const parts = splitIsoUtc("2026-11-29T20:45:00Z");
-    expect(parts).toEqual({ date: "2026-11-29", time: "20:45" });
-    expect(combineIsoUtc(parts.date, parts.time)).toBe("2026-11-29T20:45:00Z");
+    vi.stubEnv("TZ", "America/New_York");
+    expect(localTimeToIso("2026-12-15", "18:00")).toBe("2026-12-15T23:00:00Z");
+    expect(localTimeToIso("2026-07-15", "18:00")).toBe("2026-07-15T22:00:00Z");
+    expect(localTimeToIso("2026-03-08", "02:30")).toBe("");
+    expect(localTimeToIso("", "18:00")).toBe("");
+    expect(localTimeToIso("2026-02-30", "12:00")).toBe("");
+    expect(localTimeParts("2026-12-16T04:30:00Z")).toEqual({ date: "2026-12-15", time: "23:30" });
+    const parts = localTimeParts("2026-11-29T20:45:00Z");
+    expect(parts).toEqual({ date: "2026-11-29", time: "15:45" });
+    expect(localTimeToIso(parts.date, parts.time)).toBe("2026-11-29T20:45:00Z");
     expect(formatDuration("2026-11-29T20:00:00Z", "2026-11-29T20:45:00Z")).toBe("45 min");
     expect(formatDuration("2026-11-29T20:45:00Z", "2026-11-29T20:00:00Z")).toBeNull();
+  });
+
+  it("uses the local cutoff for preview items east of UTC", () => {
+    vi.stubEnv("TZ", "Asia/Hong_Kong");
+    const preview = buildPreviewWhatsLeft("2026-12-16", "", "2026-12-15");
+    expect(preview.items.map((item) => item.dueAt)).toEqual(["2026-12-16T15:59:00Z"]);
   });
 
   it("keeps date-only YYYY-MM-DD strings pinned to the same calendar day", () => {
