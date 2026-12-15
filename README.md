@@ -10,6 +10,12 @@ encrypted grants in Postgres. Run the M2 API with `CALENDAR_MODE=kickoff`.
 See the [Track 3 integration guide](docs/KICKOFF_AUTH.md) for setup, browser
 routes, the Agent and Track 2 handoffs, account removal and verification.
 
+### Scheduling in Kickoff
+
+Milestone and Quick schedule fields use your browser's time zone. For example, 6 PM in New York on December 15 is saved as 23:00 UTC. Other viewers see the same instant in their local time. Check the end date for overnight milestones. Date-only task deadlines stay on their original calendar day.
+
+Existing events keep their saved instants. Review times entered before this change. For a skipped hour during the spring clock change, choose another time. For a repeated hour in autumn, a new entry uses the earlier occurrence.
+
 ## HW3 Milestone 1 integrations
 
 ### Calendar
